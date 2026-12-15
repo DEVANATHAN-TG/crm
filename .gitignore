@@ -39,3 +39,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# markdown files (except README.md)
+*.md
+!README.md
+!readme.md
+
+# package files
+package.json
+package-lock.json
