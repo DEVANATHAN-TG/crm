@@ -5,11 +5,13 @@ import { useRouter } from 'next/navigation';
 import {
   BellOff,
   CheckCheck,
+  Lock,
   RotateCcw,
   Search,
   ShieldAlert,
+  SlidersHorizontal,
 } from 'lucide-react';
-import { NotificationItem } from '@/types/crm';
+import { NotificationItem, NotificationPreferences } from '@/types/crm';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
   hasAction,
@@ -18,9 +20,11 @@ import {
 } from '@/store/rbac';
 import {
   isNotificationActive,
+  isNotificationAllowedByPreferences,
   markAllNotificationsRead,
   markNotificationRead,
 } from '@/store/slices/notificationSlice';
+import { updateNotificationPreferences } from '@/store/slices/employeeSlice';
 import { NotificationFeedCard } from '@/components/notifications/NotificationFeedCard';
 import { Pagination } from '@/components/shared/Pagination';
 import { EmptyState } from '@/components/shared/EmptyState';
@@ -46,24 +50,34 @@ export default function NotificationsPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [showPreferences, setShowPreferences] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
   const canViewNotifications = hasAction(permissions, 'Notifications', 'View');
 
-  // Scope strictly to the currently signed-in employee & 180-day TTL window
+  // Scope strictly to the currently signed-in employee, 180-day TTL window & user preferences
   const userNotifications = useMemo(() => {
     return notifications
       .filter(
         (n) =>
           n.recipientEmployeeId === currentUser.id &&
-          isNotificationActive(n, now)
+          isNotificationActive(n, now) &&
+          isNotificationAllowedByPreferences(
+            n,
+            currentUser.notificationPreferences
+          )
       )
       .sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
-  }, [notifications, currentUser.id, now]);
+  }, [
+    notifications,
+    currentUser.id,
+    currentUser.notificationPreferences,
+    now,
+  ]);
 
   const counts = useMemo(() => {
     const total = userNotifications.length;
@@ -173,23 +187,91 @@ export default function NotificationsPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() =>
-            dispatch(
-              markAllNotificationsRead({
-                recipientEmployeeId: currentUser.id,
-                readAt: new Date().toISOString(),
-              })
-            )
-          }
-          disabled={counts.unread === 0}
-          className="inline-flex items-center gap-2 self-start rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
-        >
-          <CheckCheck className="h-4 w-4" />
-          Mark All as Read
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            onClick={() => setShowPreferences((prev) => !prev)}
+            className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
+              showPreferences
+                ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            Preferences
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              dispatch(
+                markAllNotificationsRead({
+                  recipientEmployeeId: currentUser.id,
+                  readAt: new Date().toISOString(),
+                })
+              )
+            }
+            disabled={counts.unread === 0}
+            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+          >
+            <CheckCheck className="h-4 w-4" />
+            Mark All as Read
+          </button>
+        </div>
       </div>
+
+      {/* Notification Preferences Panel (Optional toggles; critical alerts always ON) */}
+      {showPreferences && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">
+                Notification Preferences
+              </h2>
+              <p className="text-xs text-slate-500">
+                Choose which standard alerts appear in your bell &amp; feed.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            {(
+              [
+                { key: 'leadAlerts', label: 'Lead Alerts' },
+                { key: 'taskReminders', label: 'Task Reminders' },
+                { key: 'dealUpdates', label: 'Deal Updates' },
+                { key: 'systemAnnouncements', label: 'System Announcements' },
+              ] as { key: keyof NotificationPreferences; label: string }[]
+            ).map((pref) => {
+              const enabled = currentUser.notificationPreferences[pref.key];
+              return (
+                <label
+                  key={pref.key}
+                  className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs font-medium text-slate-800 hover:bg-slate-100/70"
+                >
+                  <span>{pref.label}</span>
+                  <input
+                    type="checkbox"
+                    checked={enabled}
+                    onChange={() =>
+                      dispatch(
+                        updateNotificationPreferences({
+                          employeeId: currentUser.id,
+                          prefs: {
+                            ...currentUser.notificationPreferences,
+                            [pref.key]: !enabled,
+                          },
+                        })
+                      )
+                    }
+                    className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                </label>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Filter Toolbar */}
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between">

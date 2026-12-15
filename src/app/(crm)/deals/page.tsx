@@ -172,11 +172,22 @@ export default function DealsPage() {
       : 'all';
   }, [ownerFilter, accessibleEmployees]);
 
+  const effectivePipelineId = useMemo(() => {
+    if (viewMode === 'table' && selectedPipelineId === 'all') return 'all';
+    const matched = activePipelines.find((p) => p.id === selectedPipelineId);
+    return (
+      matched?.id ??
+      activePipelines.find((p) => p.isDefault)?.id ??
+      activePipelines[0]?.id ??
+      ''
+    );
+  }, [viewMode, activePipelines, selectedPipelineId]);
+
   const selectedPipeline = useMemo(
     () =>
-      activePipelines.find((p) => p.id === selectedPipelineId) ??
+      activePipelines.find((p) => p.id === effectivePipelineId) ??
       activePipelines[0],
-    [activePipelines, selectedPipelineId]
+    [activePipelines, effectivePipelineId]
   );
 
   const orderedStages = useMemo(
@@ -216,7 +227,11 @@ export default function DealsPage() {
       ) {
         return false;
       }
-      if (viewMode === 'kanban' && d.pipelineId !== selectedPipelineId) {
+      if (
+        effectivePipelineId &&
+        effectivePipelineId !== 'all' &&
+        d.pipelineId !== effectivePipelineId
+      ) {
         return false;
       }
       if (statusFilter !== 'all' && d.closureStatus !== statusFilter) {
@@ -246,8 +261,7 @@ export default function DealsPage() {
     reportingHierarchy,
     employees,
     currentUser.id,
-    viewMode,
-    selectedPipelineId,
+    effectivePipelineId,
     statusFilter,
     effectiveOwnerFilter,
     searchQuery,
@@ -578,13 +592,16 @@ export default function DealsPage() {
             {/* Pipeline Selector */}
             <select
               aria-label="Select Pipeline"
-              value={selectedPipelineId}
+              value={effectivePipelineId}
               onChange={(e) => {
                 setSelectedPipelineId(e.target.value);
                 setPage(1);
               }}
               className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-indigo-500"
             >
+              {viewMode === 'table' && (
+                <option value="all">All Pipelines</option>
+              )}
               {activePipelines.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.pipelineName}

@@ -1,5 +1,5 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
-import { NotificationItem } from '@/types/crm';
+import { NotificationItem, NotificationPreferences } from '@/types/crm';
 import { MOCK_NOTIFICATIONS } from '@/lib/mock-data/activity';
 
 export const NOTIFICATION_RETENTION_MS = 180 * 24 * 60 * 60 * 1000;
@@ -12,6 +12,33 @@ export function isNotificationActive(
   const createdMs = Date.parse(item.createdAt);
   if (Number.isNaN(createdMs)) return true;
   return nowMs - createdMs <= NOTIFICATION_RETENTION_MS;
+}
+
+export function isNotificationAllowedByPreferences(
+  item: NotificationItem,
+  prefs?: NotificationPreferences
+): boolean {
+  if (
+    item.isCritical ||
+    item.category === 'SecurityAlert' ||
+    item.category === 'PermissionChanged' ||
+    item.category === 'AccountChanged'
+  ) {
+    return true;
+  }
+  if (!prefs) return true;
+  switch (item.category) {
+    case 'LeadAlert':
+      return prefs.leadAlerts;
+    case 'TaskReminder':
+      return prefs.taskReminders;
+    case 'DealUpdate':
+      return prefs.dealUpdates;
+    case 'SystemAnnouncement':
+      return prefs.systemAnnouncements;
+    default:
+      return true;
+  }
 }
 
 const EXTRA_EMPLOYEE_NOTIFICATIONS: NotificationItem[] = [

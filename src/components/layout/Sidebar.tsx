@@ -129,12 +129,18 @@ export function Sidebar() {
   const renderNavContent = (isMobile: boolean) => (
     <div className="flex h-full flex-col bg-white text-slate-700">
       {/* Brand Header */}
-      <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 px-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">
-            {workspace.companyName.charAt(0)}
-          </div>
-          {(!collapsed || isMobile) && (
+      <div
+        className={`flex h-16 shrink-0 items-center border-b border-slate-200 ${
+          collapsed && !isMobile
+            ? 'justify-center px-2'
+            : 'justify-between px-4'
+        }`}
+      >
+        {(!collapsed || isMobile) && (
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">
+              {workspace.companyName.charAt(0)}
+            </div>
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-slate-900">
                 {workspace.companyName}
@@ -143,8 +149,8 @@ export function Sidebar() {
                 /{workspace.slug}
               </p>
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {isMobile ? (
           <button
@@ -161,7 +167,7 @@ export function Sidebar() {
             onClick={() => dispatch(toggleSidebarCollapsed())}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="hidden rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 lg:inline-flex"
+            className="hidden rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 lg:inline-flex"
           >
             {collapsed ? (
               <PanelLeftOpen className="h-4 w-4" />

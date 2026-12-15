@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Bell, CheckCheck, AlertTriangle, ArrowRight } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { selectCurrentUser } from '@/store/rbac';
 import {
   isNotificationActive,
+  isNotificationAllowedByPreferences,
   markAllNotificationsRead,
   markNotificationRead,
 } from '@/store/slices/notificationSlice';
@@ -21,16 +22,38 @@ export function NotificationBell() {
 
   const [now, setNow] = useState<number | null>(null);
   const [open, setOpen] = useState(false);
+  const bellRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const rafId = requestAnimationFrame(() => setNow(Date.now()));
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  const userNotifications = notifications.filter(
-    (n) =>
-      n.recipientEmployeeId === currentUser.id && isNotificationActive(n, now)
-  );
+  useEffect(() => {
+    if (!open) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (bellRef.current && !bellRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [open]);
+
+  const userNotifications = notifications
+    .filter(
+      (n) =>
+        n.recipientEmployeeId === currentUser.id &&
+        isNotificationActive(n, now) &&
+        isNotificationAllowedByPreferences(
+          n,
+          currentUser.notificationPreferences
+        )
+    )
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
   const unreadCount = userNotifications.filter((n) => !n.isRead).length;
 
   const markAsRead = (id: string, linkUrl?: string) => {
@@ -46,7 +69,7 @@ export function NotificationBell() {
   };
 
   return (
-    <div className="relative">
+    <div className="relative" ref={bellRef}>
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}

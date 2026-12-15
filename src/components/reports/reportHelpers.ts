@@ -7,10 +7,20 @@ import {
   TaskItem,
 } from '@/types/crm';
 import { isTaskOverdue } from '@/lib/formatters';
+import { CustomDateRange } from '@/components/dashboard/dashboardFilters';
 
-export type ReportDatePreset = '7d' | '30d' | 'quarter' | 'ytd' | 'all';
+export type ReportDatePreset =
+  | '7d'
+  | '30d'
+  | 'quarter'
+  | 'ytd'
+  | 'all'
+  | 'custom';
 
-export const REPORT_DATE_OPTIONS: { value: ReportDatePreset; label: string }[] = [
+export const REPORT_DATE_OPTIONS: {
+  value: Exclude<ReportDatePreset, 'custom'>;
+  label: string;
+}[] = [
   { value: '7d', label: 'Last 7 Days' },
   { value: '30d', label: 'Last 30 Days' },
   { value: 'quarter', label: 'This Quarter' },
@@ -19,6 +29,26 @@ export const REPORT_DATE_OPTIONS: { value: ReportDatePreset; label: string }[] =
 ];
 
 export type ReportTabKey = 'revenue' | 'funnel' | 'employees' | 'hygiene';
+
+export type ReportCategory =
+  | 'Leads'
+  | 'Customers'
+  | 'Sales'
+  | 'EmployeePerformance'
+  | 'LeadConversion'
+  | 'FollowUps';
+
+export const REPORT_CATEGORY_OPTIONS: {
+  value: ReportCategory;
+  label: string;
+}[] = [
+  { value: 'Leads', label: 'Leads' },
+  { value: 'Customers', label: 'Customers' },
+  { value: 'Sales', label: 'Sales' },
+  { value: 'EmployeePerformance', label: 'EmployeePerformance' },
+  { value: 'LeadConversion', label: 'LeadConversion' },
+  { value: 'FollowUps', label: 'FollowUps' },
+];
 
 export interface RevenueTrendPoint {
   monthKey: string;
@@ -104,16 +134,53 @@ export interface ReportCsvData {
   hygiene?: HygieneData;
 }
 
+function parseLocalDateInput(dateStr: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!match) return null;
+  const d = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3])
+  );
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 /**
- * Checks whether an ISO timestamp falls within the selected report date range preset.
+ * Checks whether an ISO timestamp falls within the selected report date range preset or custom range.
  * Returns true when `nowMs == null` or `preset === 'all'` for deterministic SSR/prerender.
  */
 export function matchesReportDateRange(
   isoString: string | undefined,
   preset: ReportDatePreset,
-  nowMs: number | null
+  nowMs: number | null,
+  customRange?: CustomDateRange
 ): boolean {
-  if (preset === 'all' || nowMs == null) return true;
+  if (preset === 'all') return true;
+
+  if (preset === 'custom') {
+    const hasStart = Boolean(customRange?.startDate);
+    const hasEnd = Boolean(customRange?.endDate);
+    if (!hasStart && !hasEnd) return true;
+    if (!isoString) return false;
+
+    const target = new Date(isoString);
+    if (Number.isNaN(target.getTime())) return false;
+
+    if (customRange?.startDate) {
+      const start = parseLocalDateInput(customRange.startDate);
+      if (start && target < start) return false;
+    }
+    if (customRange?.endDate) {
+      const end = parseLocalDateInput(customRange.endDate);
+      if (end) {
+        end.setDate(end.getDate() + 1);
+        if (target >= end) return false;
+      }
+    }
+    return true;
+  }
+
+  if (nowMs == null) return true;
   if (!isoString) return false;
 
   const target = new Date(isoString);

@@ -133,14 +133,14 @@ function EmployeeDetailContent() {
   const canEditEmployeeProfile = hasAction(permissions, 'Employees', 'Edit');
   const canAccessThisEmployee = employee
     ? canAccessRecord({
-        permissions,
-        currentUserId: currentUser.id,
-        module: 'Employees',
-        ownerId: employee.id,
-        assignedToId: employee.id,
-        reportingHierarchy,
-        employees,
-      })
+      permissions,
+      currentUserId: currentUser.id,
+      module: 'Employees',
+      ownerId: employee.id,
+      assignedToId: employee.id,
+      reportingHierarchy,
+      employees,
+    })
     : false;
 
   const canManagePermissions = hasAuthority(
@@ -627,11 +627,10 @@ function EmployeeDetailContent() {
           <button
             type="button"
             onClick={() => setArchiveModalOpen(true)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold ${
-              employee.isArchived
-                ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                : 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
-            }`}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold ${employee.isArchived
+              ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+              : 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+              }`}
           >
             {employee.isArchived ? (
               <>
@@ -651,11 +650,10 @@ function EmployeeDetailContent() {
       {/* Feedback Banner */}
       {feedback && (
         <div
-          className={`flex items-center justify-between rounded-xl border px-4 py-3 text-xs font-medium ${
-            feedback.type === 'success'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-rose-200 bg-rose-50 text-rose-800'
-          }`}
+          className={`flex items-center justify-between rounded-xl border px-4 py-3 text-xs font-medium ${feedback.type === 'success'
+            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+            : 'border-rose-200 bg-rose-50 text-rose-800'
+            }`}
         >
           <div className="flex items-center gap-2">
             {feedback.type === 'success' ? (
@@ -693,11 +691,10 @@ function EmployeeDetailContent() {
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key)}
-              className={`border-b-2 px-1 py-2.5 text-sm font-medium transition-colors ${
-                activeTab === tab.key
-                  ? 'border-indigo-600 text-indigo-600'
-                  : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'
-              }`}
+              className={`border-b-2 px-1 py-2.5 text-sm font-medium transition-colors ${activeTab === tab.key
+                ? 'border-indigo-600 text-indigo-600'
+                : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'
+                }`}
             >
               {tab.label}
             </button>
@@ -1008,14 +1005,13 @@ function EmployeeDetailContent() {
                     </dt>
                     <dd className="mt-1 text-sm text-slate-700">
                       {authAccount.status === 'Pending' &&
-                      authAccount.activationExpiresAt ? (
+                        authAccount.activationExpiresAt ? (
                         <div>
                           <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${
-                              activationExpired
-                                ? 'bg-rose-50 text-rose-700 ring-rose-200'
-                                : 'bg-amber-50 text-amber-800 ring-amber-200'
-                            }`}
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${activationExpired
+                              ? 'bg-rose-50 text-rose-700 ring-rose-200'
+                              : 'bg-amber-50 text-amber-800 ring-amber-200'
+                              }`}
                           >
                             <Clock className="h-3 w-3" />
                             {activationExpired
@@ -1112,7 +1108,7 @@ function EmployeeDetailContent() {
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                Zero-Inheritance Permission Matrix
+                Permission
               </h2>
               <p className="mt-0.5 text-xs text-slate-500">
                 Explicit per-module action permissions for{' '}
@@ -1125,20 +1121,6 @@ function EmployeeDetailContent() {
 
             {canManagePermissions && !draftPerms.isWorkspaceOwner && (
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleApplyPreset('INSIDE_SALES')}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Inside Sales Template
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleApplyPreset('SALES_MANAGER')}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Sales Manager Template
-                </button>
                 <button
                   type="button"
                   onClick={() => handleApplyPreset('REVOKE_ALL')}
@@ -1157,21 +1139,6 @@ function EmployeeDetailContent() {
                 </button>
               </div>
             )}
-          </div>
-
-          {/* Zero-Inheritance Policy Banner */}
-          <div className="mt-4 flex items-start gap-3 rounded-lg border border-indigo-200 bg-indigo-50/70 p-3.5 text-xs text-indigo-900">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-indigo-600" />
-            <div>
-              <p className="font-semibold">
-                Strict Zero-Inheritance Policy (Rev. 4)
-              </p>
-              <p className="mt-0.5 text-indigo-800">
-                Permissions are never inherited from job titles, designations, or
-                reporting hierarchy. Every module action must be explicitly
-                granted below.
-              </p>
-            </div>
           </div>
 
           {draftPerms.isWorkspaceOwner && (
@@ -1283,15 +1250,13 @@ function EmployeeDetailContent() {
                 return (
                   <label
                     key={authority}
-                    className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
-                      enabled
-                        ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
-                        : 'border-slate-200 bg-white text-slate-600'
-                    } ${
-                      isReadOnly
+                    className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${enabled
+                      ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
+                      : 'border-slate-200 bg-white text-slate-600'
+                      } ${isReadOnly
                         ? 'cursor-not-allowed opacity-75'
                         : 'cursor-pointer hover:bg-slate-50'
-                    }`}
+                      }`}
                   >
                     <input
                       type="checkbox"
@@ -1397,7 +1362,7 @@ function EmployeeDetailContent() {
                       disabled={
                         selectedManagerCreatesCycle ||
                         selectedManagerId ===
-                          (employee.supervisorEmployeeId ?? '')
+                        (employee.supervisorEmployeeId ?? '')
                       }
                       onClick={handleSaveManager}
                       className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"

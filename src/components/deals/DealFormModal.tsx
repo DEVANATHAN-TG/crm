@@ -307,7 +307,7 @@ export function DealFormModal({
             {canAssign && (
               <div className="sm:col-span-2">
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Deal Owner
+                  Deal Manager
                 </label>
                 <select
                   value={assignedEmployeeId}

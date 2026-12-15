@@ -136,10 +136,7 @@ export function buildEmptyZeroInheritancePermissions(
   };
 }
 
-export type ExplicitPermissionPresetKey =
-  | 'INSIDE_SALES'
-  | 'SALES_MANAGER'
-  | 'REVOKE_ALL';
+export type ExplicitPermissionPresetKey = 'REVOKE_ALL';
 
 export const EXPLICIT_PERMISSION_PRESETS: Record<
   ExplicitPermissionPresetKey,
@@ -149,65 +146,6 @@ export const EXPLICIT_PERMISSION_PRESETS: Record<
     build: (employeeId: string) => UserPermissions;
   }
 > = {
-  INSIDE_SALES: {
-    label: 'Inside Sales Template',
-    description:
-      'Individual contributor access for assigned leads, customers, deals, and tasks.',
-    build: (employeeId: string): UserPermissions => ({
-      employeeId,
-      isWorkspaceOwner: false,
-      modulePermissions: {
-        Dashboard: { actions: ['View'], scope: 'OwnRecords' },
-        Leads: { actions: ['View', 'Create', 'Edit'], scope: 'AssignedRecords' },
-        Customers: {
-          actions: ['View', 'Create', 'Edit'],
-          scope: 'AssignedRecords',
-        },
-        Deals: { actions: ['View', 'Create', 'Edit'], scope: 'AssignedRecords' },
-        Pipelines: { actions: ['View'], scope: 'AllWorkspaceRecords' },
-        Tasks: { actions: ['View', 'Create', 'Edit'], scope: 'AssignedRecords' },
-        Employees: { actions: [], scope: 'OwnRecords' },
-        Reports: { actions: ['View'], scope: 'OwnRecords' },
-        Notifications: { actions: ['View'], scope: 'OwnRecords' },
-        Settings: { actions: ['View'], scope: 'OwnRecords' },
-      },
-      specialAuthorities: [],
-    }),
-  },
-  SALES_MANAGER: {
-    label: 'Sales Manager Template',
-    description:
-      'Team visibility and assignment across subordinate hierarchy with reporting line management.',
-    build: (employeeId: string): UserPermissions => ({
-      employeeId,
-      isWorkspaceOwner: false,
-      modulePermissions: {
-        Dashboard: { actions: ['View'], scope: 'SubordinateHierarchy' },
-        Leads: {
-          actions: ['View', 'Create', 'Edit', 'Assign', 'Export'],
-          scope: 'SubordinateHierarchy',
-        },
-        Customers: {
-          actions: ['View', 'Create', 'Edit', 'Assign'],
-          scope: 'SubordinateHierarchy',
-        },
-        Deals: {
-          actions: ['View', 'Create', 'Edit', 'Assign', 'Export'],
-          scope: 'SubordinateHierarchy',
-        },
-        Pipelines: { actions: ['View'], scope: 'AllWorkspaceRecords' },
-        Tasks: {
-          actions: ['View', 'Create', 'Edit', 'Assign'],
-          scope: 'SubordinateHierarchy',
-        },
-        Employees: { actions: ['View'], scope: 'DirectReports' },
-        Reports: { actions: ['View', 'Export'], scope: 'SubordinateHierarchy' },
-        Notifications: { actions: ['View'], scope: 'OwnRecords' },
-        Settings: { actions: ['View'], scope: 'OwnRecords' },
-      },
-      specialAuthorities: ['Manage Reporting Hierarchy'],
-    }),
-  },
   REVOKE_ALL: {
     label: 'Revoke All',
     description:

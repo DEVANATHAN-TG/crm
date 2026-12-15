@@ -25,17 +25,27 @@ const MENU_ITEMS: MenuItem[] = [
   { group: 'cards', key: 'todayTasks', label: "Today's Tasks" },
   { group: 'cards', key: 'totalMeetings', label: 'Total Meetings' },
   { group: 'cards', key: 'todayMeetings', label: "Today's Meetings" },
+  { group: 'tables', key: 'leadStatusSummary', label: 'Lead Status Summary' },
+  { group: 'tables', key: 'todayFollowUpsTable', label: "Today's Follow-ups" },
   { group: 'tables', key: 'todayTasksTable', label: "Today's Tasks Table" },
   { group: 'tables', key: 'allTasksTable', label: 'All Open Tasks Table' },
   { group: 'tables', key: 'meetingsTable', label: 'My Meetings Table' },
+  { group: 'tables', key: 'recentActivities', label: 'Recent Activities' },
   {
     group: 'tables',
     key: 'dealsClosingTable',
     label: 'Deals Closing This Month',
   },
   { group: 'tables', key: 'currentDealsTable', label: 'Current Open Deals' },
+  { group: 'tables', key: 'leadConversion', label: 'Lead Conversion' },
   { group: 'charts', key: 'leadSourceChart', label: 'Lead Source' },
   { group: 'charts', key: 'totalRevenueChart', label: 'Total Revenue' },
+  { group: 'charts', key: 'monthlySalesChart', label: 'Monthly Sales' },
+  {
+    group: 'charts',
+    key: 'salesPipelineOverview',
+    label: 'Sales Pipeline Overview',
+  },
 ];
 
 export function DashboardConfigMenu({

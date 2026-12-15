@@ -11,11 +11,17 @@ export type DashboardKpiKey =
 export type DashboardSectionKey =
   | 'todayTasksTable'
   | 'allTasksTable'
+  | 'todayFollowUpsTable'
   | 'meetingsTable'
   | 'dealsClosingTable'
   | 'currentDealsTable'
+  | 'leadStatusSummary'
+  | 'recentActivities'
+  | 'leadConversion'
   | 'leadSourceChart'
-  | 'totalRevenueChart';
+  | 'totalRevenueChart'
+  | 'monthlySalesChart'
+  | 'salesPipelineOverview';
 
 export interface DashboardViewConfig {
   kpis: DashboardKpiKey[];

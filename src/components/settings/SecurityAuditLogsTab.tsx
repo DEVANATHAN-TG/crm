@@ -3,16 +3,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
-  Download,
   FileText,
   Lock,
   Search,
   Shield,
-  ShieldAlert,
 } from 'lucide-react';
 import { useAppSelector } from '@/store/hooks';
 import {
   canAccessRecord,
+  getSubordinateIds,
   hasAction,
   hasAuthority,
   selectCurrentPermissions,
@@ -40,11 +39,11 @@ interface ExplorerTimelineEvent {
   id: string;
   timestamp: string;
   source:
-    | 'Security Audit'
-    | 'Entity History'
-    | 'Task Activity'
-    | 'Customer Interaction'
-    | 'Active Alert (180d)';
+  | 'Security Audit'
+  | 'Entity History'
+  | 'Task Activity'
+  | 'Customer Interaction'
+  | 'Active Alert (180d)';
   title: string;
   actorName: string;
   details: string;
@@ -131,15 +130,6 @@ function getActionTone(
   }
 }
 
-function escapeCsvCell(value: string): string {
-  const raw = value.replace(/\r?\n/g, ' ');
-  const normalized = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
-  if (/[",]/.test(normalized)) {
-    return `"${normalized.replace(/"/g, '""')}"`;
-  }
-  return normalized;
-}
-
 function formatSummaryDetails(log: SecurityAuditLog): string {
   if (log.previousValue && log.newValue) {
     return `${log.previousValue} → ${log.newValue}`;
@@ -174,8 +164,6 @@ export function SecurityAuditLogsTab() {
     permissions,
     'View Security Audit Logs'
   );
-  const canExportAudit =
-    hasAction(permissions, 'Settings', 'Export') || canViewAuditAuthority;
 
   const [viewMode, setViewMode] = useState<'ledger' | 'explorer'>('ledger');
   const [searchQuery, setSearchQuery] = useState('');
@@ -196,21 +184,21 @@ export function SecurityAuditLogsTab() {
     return map;
   }, [employees]);
 
+  const subordinateIds = useMemo(
+    () => getSubordinateIds(currentUser.id, reportingHierarchy, employees),
+    [currentUser.id, reportingHierarchy, employees]
+  );
+
   const filteredLogs = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
     return auditLogs.filter((log) => {
-      if (
-        !canAccessRecord({
-          permissions,
-          currentUserId: currentUser.id,
-          module: 'Settings',
-          ownerId: log.actorId,
-          assignedToId: log.actorId,
-          reportingHierarchy,
-          employees,
-        })
-      ) {
+      const hasLogAccess =
+        permissions.isWorkspaceOwner ||
+        canViewAuditAuthority ||
+        log.actorId === currentUser.id ||
+        subordinateIds.includes(log.actorId);
+      if (!hasLogAccess) {
         return false;
       }
 
@@ -242,8 +230,7 @@ export function SecurityAuditLogsTab() {
     auditLogs,
     permissions,
     currentUser.id,
-    reportingHierarchy,
-    employees,
+    subordinateIds,
     categoryFilter,
     searchQuery,
     employeeMap,
@@ -256,10 +243,10 @@ export function SecurityAuditLogsTab() {
     return filteredLogs.slice(start, start + pageSize);
   }, [filteredLogs, safePage, pageSize]);
 
-  // Section 3.10.7 Dual Gate check
   const explorerModule = ENTITY_TYPE_TO_MODULE[entityType];
   const hasEntityModuleView = hasAction(permissions, explorerModule, 'View');
-  const canUseExplorer = canViewAuditAuthority && hasEntityModuleView;
+  const canUseExplorer =
+    entityType === 'Employee' ? true : hasEntityModuleView;
 
   const explorerRecords = useMemo(() => {
     if (!canUseExplorer) return [];
@@ -309,16 +296,13 @@ export function SecurityAuditLogsTab() {
         .map((d) => ({ id: d.id, label: `${d.dealName} (${d.closureStatus})` }));
     }
     return employees
-      .filter((e) =>
-        canAccessRecord({
-          permissions,
-          currentUserId: currentUser.id,
-          module: 'Employees',
-          ownerId: e.id,
-          assignedToId: e.id,
-          reportingHierarchy,
-          employees,
-        })
+      .filter(
+        (e) =>
+          !e.isArchived &&
+          (permissions.isWorkspaceOwner ||
+            canViewAuditAuthority ||
+            e.id === currentUser.id ||
+            subordinateIds.includes(e.id))
       )
       .map((e) => ({ id: e.id, label: `${e.fullName} (${e.email})` }));
   }, [
@@ -331,6 +315,7 @@ export function SecurityAuditLogsTab() {
     permissions,
     currentUser.id,
     reportingHierarchy,
+    subordinateIds,
   ]);
 
   const effectiveRecordId = explorerRecords.some(
@@ -345,8 +330,14 @@ export function SecurityAuditLogsTab() {
     const actorName = (id?: string) =>
       (id ? employeeMap.get(id)?.fullName : undefined) ?? id ?? 'System';
 
-    // 1. Security Audit Logs
+    // 1. Security Audit Logs (scoped to self & subordinates unless Admin/Audit Authority)
     for (const log of auditLogs) {
+      const hasLogAccess =
+        permissions.isWorkspaceOwner ||
+        canViewAuditAuthority ||
+        log.actorId === currentUser.id ||
+        subordinateIds.includes(log.actorId);
+      if (!hasLogAccess) continue;
       const matchesTarget =
         log.targetId === effectiveRecordId ||
         (entityType === 'Employee' && log.actorId === effectiveRecordId);
@@ -488,98 +479,54 @@ export function SecurityAuditLogsTab() {
     notifications,
     now,
     employeeMap,
+    permissions,
+    currentUser.id,
+    subordinateIds,
   ]);
-
-  const handleExportCsv = () => {
-    if (!canExportAudit) return;
-
-    const headers = [
-      'Timestamp',
-      'Actor Name',
-      'Actor ID',
-      'Action',
-      'Category',
-      'Target Collection',
-      'Target Record ID',
-      'Previous Value',
-      'New Value',
-    ];
-
-    const rows = filteredLogs.map((log) => {
-      const actor = employeeMap.get(log.actorId);
-      const category = getAuditActionCategory(log.action);
-      return [
-        formatDateTime(log.createdAt, workspace.timeZone),
-        actor?.fullName ?? log.actorId,
-        log.actorId,
-        log.action,
-        category,
-        log.targetCollection,
-        log.targetId,
-        log.previousValue ?? '',
-        log.newValue ?? '',
-      ]
-        .map((cell) => escapeCsvCell(String(cell)))
-        .join(',');
-    });
-
-    const csvContent = [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `security-audit-logs-${workspace.slug}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
 
   return (
     <div className="space-y-5">
-      {/* Append-only Governance Banner & Mode Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-        <div className="flex items-center gap-2">
-          <Lock className="h-4 w-4 shrink-0 text-indigo-600" />
-          <span>
-            <span className="font-semibold text-slate-800">
-              Append-Only Security Ledger &amp; Audit Explorer (Rev. 4 §3.10.7):
-            </span>{' '}
-            Immutable logs &amp; live entity timelines without duplicating
-            records.
-          </span>
+      {/* Unified Filter & Mode Toolbar */}
+      <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('ledger')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  viewMode === 'ledger'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Lock className="h-3.5 w-3.5" />
+                Security Audit
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('explorer')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  viewMode === 'explorer'
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Activity className="h-3.5 w-3.5" />
+                Activity Explorer
+              </button>
+            </div>
+
+            {viewMode === 'ledger' && (
+              <span className="text-xs font-medium text-slate-500">
+                Showing {filteredLogs.length} of {auditLogs.length} entries
+              </span>
+            )}
+          </div>
         </div>
 
-        <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
-          <button
-            type="button"
-            onClick={() => setViewMode('ledger')}
-            className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-              viewMode === 'ledger'
-                ? 'bg-indigo-600 text-white'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Security Audit Ledger
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('explorer')}
-            className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-              viewMode === 'explorer'
-                ? 'bg-indigo-600 text-white'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Entity Activity Explorer
-          </button>
-        </div>
-      </div>
-
-      {viewMode === 'explorer' ? (
-        <div className="space-y-4">
-          {/* Explorer Controls */}
-          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        {viewMode === 'explorer' ? (
+          <div className="flex flex-wrap items-end gap-3 border-t border-slate-100 pt-3">
             <div>
               <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                 Entity Type
@@ -591,7 +538,7 @@ export function SecurityAuditLogsTab() {
                   setEntityType(e.target.value as ExplorerEntityType);
                   setSelectedRecordId('');
                 }}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none"
+                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
               >
                 <option value="Lead">Lead</option>
                 <option value="Employee">Employee</option>
@@ -609,7 +556,7 @@ export function SecurityAuditLogsTab() {
                   aria-label="Select Entity Record"
                   value={effectiveRecordId}
                   onChange={(e) => setSelectedRecordId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:outline-none"
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
                 >
                   {explorerRecords.length === 0 ? (
                     <option value="">No accessible records</option>
@@ -624,19 +571,50 @@ export function SecurityAuditLogsTab() {
               </div>
             )}
           </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-3">
+            <div className="relative sm:col-span-2">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search by actor, action, collection, record ID, or change details..."
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <select
+                aria-label="Filter by Action Category"
+                value={categoryFilter}
+                onChange={(e) => {
+                  setCategoryFilter(e.target.value as AuditActionCategory);
+                  setPage(1);
+                }}
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
+              >
+                {ACTION_CATEGORIES.map((cat) => (
+                  <option key={cat.value} value={cat.value}>
+                    {cat.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {viewMode === 'explorer' ? (
+        <div className="space-y-4">
 
           {!canUseExplorer ? (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-center text-xs text-rose-800">
-              <ShieldAlert className="mx-auto mb-2 h-8 w-8 text-rose-600" />
-              <p className="text-sm font-semibold text-slate-900">
-                Dual Authorization Required (Rev. 4 §3.10.7)
-              </p>
-              <p className="mt-1">
-                Accessing the Entity Activity Explorer for{' '}
-                <strong>{entityType}</strong> requires both{' '}
-                <strong>View Security Audit Logs</strong> authority and{' '}
-                <strong>{explorerModule}: View</strong> permission.
-              </p>
+            <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-600 shadow-sm">
+              You do not have <strong>{explorerModule}: View</strong> permission
+              to inspect {entityType} records.
             </div>
           ) : explorerTimeline.length === 0 ? (
             <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-xs text-slate-500 shadow-sm">
@@ -684,61 +662,6 @@ export function SecurityAuditLogsTab() {
         </div>
       ) : (
         <>
-          {/* Filter & Export Toolbar */}
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs font-medium text-slate-600">
-                Showing {filteredLogs.length} of {auditLogs.length} entries
-              </span>
-
-              {canExportAudit && (
-                <button
-                  type="button"
-                  onClick={handleExportCsv}
-                  disabled={filteredLogs.length === 0}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <Download className="h-4 w-4 text-indigo-600" />
-                  Export Audit CSV
-                </button>
-              )}
-            </div>
-
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="relative sm:col-span-2">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setPage(1);
-                  }}
-                  placeholder="Search by actor, action, collection, record ID, or change details..."
-                  className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                />
-              </div>
-
-              <div>
-                <select
-                  aria-label="Filter by Action Category"
-                  value={categoryFilter}
-                  onChange={(e) => {
-                    setCategoryFilter(e.target.value as AuditActionCategory);
-                    setPage(1);
-                  }}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-                >
-                  {ACTION_CATEGORIES.map((cat) => (
-                    <option key={cat.value} value={cat.value}>
-                      {cat.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
           {/* Audit Logs Table */}
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
             {paginatedLogs.length === 0 ? (

@@ -110,6 +110,15 @@ export default function TasksPage() {
   const grantedScope = getScope(permissions, 'Tasks');
 
   const [viewMode, setViewMode] = useState<'focus' | 'table'>('focus');
+  const [quickTab, setQuickTab] = useState<
+    | 'all'
+    | 'today'
+    | 'upcoming'
+    | 'overdue'
+    | 'completed'
+    | 'myTasks'
+    | 'assignedToMe'
+  >('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [priorityFilter, setPriorityFilter] = useState('all');
@@ -179,8 +188,8 @@ export default function TasksPage() {
     };
   }, [tasks, permissions, currentUser.id, reportingHierarchy, employees, now]);
 
-  // Filtered tasks for Focus Board / Table
-  const filteredTasks = useMemo(() => {
+  // Base scoped tasks (before quickTab) for accurate tab counts
+  const baseFilteredTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return tasks
       .filter((t) => {
@@ -238,6 +247,61 @@ export default function TasksPage() {
     effectiveOwnerFilter,
     searchQuery,
   ]);
+
+  const quickTabCounts = useMemo(() => {
+    return {
+      all: baseFilteredTasks.length,
+      today: baseFilteredTasks.filter(
+        (t) => getTaskUrgencyBucket(t, now) === 'Due Today'
+      ).length,
+      upcoming: baseFilteredTasks.filter(
+        (t) => getTaskUrgencyBucket(t, now) === 'Upcoming'
+      ).length,
+      overdue: baseFilteredTasks.filter(
+        (t) => getTaskUrgencyBucket(t, now) === 'Overdue'
+      ).length,
+      completed: baseFilteredTasks.filter((t) => t.status === 'Completed')
+        .length,
+      myTasks: baseFilteredTasks.filter(
+        (t) =>
+          t.assignedEmployeeId === currentUser.id && t.taskType === 'Task'
+      ).length,
+      assignedToMe: baseFilteredTasks.filter(
+        (t) => t.assignedEmployeeId === currentUser.id
+      ).length,
+    };
+  }, [baseFilteredTasks, now, currentUser.id]);
+
+  // Filtered tasks for Focus Board / Table (applying quickTab)
+  const filteredTasks = useMemo(() => {
+    switch (quickTab) {
+      case 'today':
+        return baseFilteredTasks.filter(
+          (t) => getTaskUrgencyBucket(t, now) === 'Due Today'
+        );
+      case 'upcoming':
+        return baseFilteredTasks.filter(
+          (t) => getTaskUrgencyBucket(t, now) === 'Upcoming'
+        );
+      case 'overdue':
+        return baseFilteredTasks.filter(
+          (t) => getTaskUrgencyBucket(t, now) === 'Overdue'
+        );
+      case 'completed':
+        return baseFilteredTasks.filter((t) => t.status === 'Completed');
+      case 'myTasks':
+        return baseFilteredTasks.filter(
+          (t) =>
+            t.assignedEmployeeId === currentUser.id && t.taskType === 'Task'
+        );
+      case 'assignedToMe':
+        return baseFilteredTasks.filter(
+          (t) => t.assignedEmployeeId === currentUser.id
+        );
+      default:
+        return baseFilteredTasks;
+    }
+  }, [baseFilteredTasks, quickTab, now, currentUser.id]);
 
   const totalPages = Math.max(1, Math.ceil(filteredTasks.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -459,6 +523,49 @@ export default function TasksPage() {
             />
             Show Archived
           </label>
+        </div>
+
+        {/* Quick Filter Tabs */}
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3">
+          {(
+            [
+              { key: 'all', label: 'All' },
+              { key: 'today', label: 'Today' },
+              { key: 'upcoming', label: 'Upcoming' },
+              { key: 'overdue', label: 'Overdue' },
+              { key: 'completed', label: 'Completed' },
+              { key: 'myTasks', label: 'My Tasks' },
+              { key: 'assignedToMe', label: 'Assigned to Me' },
+            ] as const
+          ).map((tab) => {
+            const active = quickTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => {
+                  setQuickTab(tab.key);
+                  setPage(1);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                  active
+                    ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
+                    : 'border-slate-200 bg-slate-50/70 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
+                    active
+                      ? 'bg-indigo-100 text-indigo-700'
+                      : 'bg-slate-200/70 text-slate-600'
+                  }`}
+                >
+                  {quickTabCounts[tab.key]}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">

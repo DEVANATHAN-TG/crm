@@ -14,14 +14,6 @@ interface DealOutcomeModalProps {
   onConfirm: (outcome: 'Won' | 'Lost', lostReason?: string) => void;
 }
 
-const PRESET_LOST_REASONS = [
-  'Price / Budget Constraints',
-  'Selected Incumbent / Competitor',
-  'Project Deferred / Cancelled',
-  'Missing Technical / Compliance Fit',
-  'No Decision / Unresponsive',
-];
-
 export function DealOutcomeModal({
   isOpen,
   onClose,
@@ -31,16 +23,26 @@ export function DealOutcomeModal({
 }: DealOutcomeModalProps) {
   const workspace = useAppSelector((s) => s.workspace.workspace);
   const [outcome, setOutcome] = useState<'Won' | 'Lost'>(initialOutcome);
-  const [presetReason, setPresetReason] = useState(PRESET_LOST_REASONS[0]);
-  const [customReason, setCustomReason] = useState(deal.lostReason ?? '');
+  const [lostTitle, setLostTitle] = useState(() => {
+    if (!deal.lostReason) return '';
+    const [first] = deal.lostReason.split(' — ');
+    return first ?? '';
+  });
+  const [lostDetails, setLostDetails] = useState(() => {
+    if (!deal.lostReason) return '';
+    const [, ...rest] = deal.lostReason.split(' — ');
+    return rest.join(' — ');
+  });
 
   if (!isOpen) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (outcome === 'Lost') {
-      const finalReason = customReason.trim() || presetReason;
-      if (!finalReason) return;
+      const title = lostTitle.trim();
+      if (!title) return;
+      const details = lostDetails.trim();
+      const finalReason = details ? `${title} — ${details}` : title;
       onConfirm('Lost', finalReason);
     } else {
       onConfirm('Won');
@@ -68,7 +70,7 @@ export function DealOutcomeModal({
             </div>
             <div>
               <h2 className="text-base font-semibold text-slate-900">
-                Close Deal as {outcome}
+                {outcome === 'Lost' ? 'Lost Deal' : 'Won Deal'}
               </h2>
               <p className="text-xs text-slate-500">
                 {deal.dealName} ·{' '}
@@ -115,28 +117,25 @@ export function DealOutcomeModal({
             <div className="space-y-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Primary Lost Reason <span className="text-rose-500">*</span>
+                  Lost Title <span className="text-rose-500">*</span>
                 </label>
-                <select
-                  value={presetReason}
-                  onChange={(e) => setPresetReason(e.target.value)}
+                <textarea
+                  required
+                  rows={2}
+                  value={lostTitle}
+                  onChange={(e) => setLostTitle(e.target.value)}
+                  placeholder="Enter a short title for why the deal was lost..."
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600"
-                >
-                  {PRESET_LOST_REASONS.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Additional Details (Optional)
+                  Detailed Lost Reason (Optional)
                 </label>
                 <textarea
                   rows={3}
-                  value={customReason}
-                  onChange={(e) => setCustomReason(e.target.value)}
+                  value={lostDetails}
+                  onChange={(e) => setLostDetails(e.target.value)}
                   placeholder="Provide specific competitor, pricing, or timeline notes..."
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600"
                 />
@@ -160,7 +159,8 @@ export function DealOutcomeModal({
             </button>
             <button
               type="submit"
-              className={`rounded-lg px-4 py-2 text-xs font-semibold text-white ${
+              disabled={outcome === 'Lost' && !lostTitle.trim()}
+              className={`rounded-lg px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 ${
                 outcome === 'Won'
                   ? 'bg-emerald-600 hover:bg-emerald-700'
                   : 'bg-rose-600 hover:bg-rose-700'
