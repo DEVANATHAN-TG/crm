@@ -1,0 +1,100 @@
+import { jwtVerify, SignJWT } from "jose";
+import { NextResponse } from "next/server";
+
+export const SESSION_COOKIE_NAME = "crm_session";
+
+export interface SessionPayload {
+  employeeId: string;
+  workspaceId: string;
+  sessionVersion: number;
+}
+
+function getJwtSecret(): Uint8Array {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error("JWT_SECRET environment variable is not defined");
+  }
+  return new TextEncoder().encode(secret);
+}
+
+function parseExpiresInSeconds(expiresIn: string): number {
+  const match = /^(\d+)([smhd])$/.exec(expiresIn.trim());
+  if (!match) {
+    return 60 * 60 * 24 * 7; // Default 7 days
+  }
+
+  const value = Number(match[1]);
+  const unit = match[2];
+  switch (unit) {
+    case "s":
+      return value;
+    case "m":
+      return value * 60;
+    case "h":
+      return value * 60 * 60;
+    case "d":
+      return value * 60 * 60 * 24;
+    default:
+      return 60 * 60 * 24 * 7;
+  }
+}
+
+export async function signToken(payload: SessionPayload): Promise<string> {
+  const expiresIn = process.env.JWT_EXPIRES_IN ?? "7d";
+  return new SignJWT({
+    employeeId: payload.employeeId,
+    workspaceId: payload.workspaceId,
+    sessionVersion: payload.sessionVersion,
+  })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime(expiresIn)
+    .sign(getJwtSecret());
+}
+
+export async function verifyToken(token: string): Promise<SessionPayload | null> {
+  try {
+    const { payload } = await jwtVerify(token, getJwtSecret(), {
+      algorithms: ["HS256"],
+    });
+
+    if (
+      typeof payload.employeeId !== "string" ||
+      typeof payload.workspaceId !== "string" ||
+      typeof payload.sessionVersion !== "number"
+    ) {
+      return null;
+    }
+
+    return {
+      employeeId: payload.employeeId,
+      workspaceId: payload.workspaceId,
+      sessionVersion: payload.sessionVersion,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function setSessionCookie(res: NextResponse, token: string): void {
+  const expiresIn = process.env.JWT_EXPIRES_IN ?? "7d";
+  const maxAge = parseExpiresInSeconds(expiresIn);
+
+  res.cookies.set(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge,
+  });
+}
+
+export function clearSessionCookie(res: NextResponse): void {
+  res.cookies.set(SESSION_COOKIE_NAME, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 0,
+  });
+}
