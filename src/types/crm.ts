@@ -21,7 +21,9 @@ export type ActionPermission =
   | 'Delete' // Soft Archive & Restore
   | 'Assign'
   | 'Export'
-  | 'Configure'; // Reserved per Rev. 4
+  | 'Configure' // Reserved per Rev. 4
+  | 'Filter'
+  | 'Log';
 
 export type VisibilityScope =
   | 'OwnRecords'

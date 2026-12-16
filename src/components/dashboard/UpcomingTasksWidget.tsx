@@ -45,19 +45,19 @@ export function UpcomingTasksWidget({
     .slice(0, 6);
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+    <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
+      <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900">
-            Upcoming & Overdue Tasks
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+            Upcoming &amp; Overdue Tasks
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-[var(--text-secondary)]">
             Click the check icon to toggle completion status
           </p>
         </div>
         <Link
           href="/tasks"
-          className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+          className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent)] hover:underline"
         >
           View All
           <ArrowRight className="h-3.5 w-3.5" />
@@ -65,11 +65,11 @@ export function UpcomingTasksWidget({
       </div>
 
       {sortedTasks.length === 0 ? (
-        <p className="px-5 py-8 text-center text-xs text-slate-500">
+        <p className="px-5 py-8 text-center text-xs text-[var(--text-secondary)]">
           No tasks match the current scope and filters.
         </p>
       ) : (
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-[var(--border)]">
           {sortedTasks.map((task) => {
             const isCompleted = task.status === 'Completed';
             const overdue = isTaskOverdue(task.dueAt, task.status, now);
@@ -77,16 +77,16 @@ export function UpcomingTasksWidget({
             return (
               <div
                 key={task.id}
-                className="flex items-start gap-3 px-5 py-3.5 transition-colors hover:bg-slate-50/70"
+                className="flex items-start gap-3 px-5 py-3.5 transition-colors hover:bg-[var(--surface-subtle)]"
               >
                 <button
                   type="button"
                   onClick={() => onToggleTaskStatus(task.id)}
                   aria-label={`Toggle ${task.taskTitle}`}
-                  className="mt-0.5 shrink-0 text-slate-400 hover:text-indigo-600"
+                  className="mt-0.5 inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent)] sm:min-h-0 sm:min-w-0 cursor-pointer"
                 >
                   {isCompleted ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                    <CheckCircle2 className="h-4 w-4 text-[var(--status-won)]" />
                   ) : (
                     <Circle className="h-4 w-4" />
                   )}
@@ -96,15 +96,15 @@ export function UpcomingTasksWidget({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p
                       className={`truncate text-xs font-semibold ${isCompleted
-                        ? 'text-slate-400 line-through'
-                        : 'text-slate-900'
+                        ? 'text-[var(--text-muted)] line-through'
+                        : 'text-[var(--text-primary)]'
                         }`}
                     >
                       {task.taskTitle}
                     </p>
                     <div className="flex items-center gap-1.5">
                       {overdue && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[var(--status-lost)]/25 bg-[var(--status-lost)]/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--status-lost)]">
                           <AlertTriangle className="h-2.5 w-2.5" />
                           Overdue
                         </span>
@@ -113,7 +113,7 @@ export function UpcomingTasksWidget({
                     </div>
                   </div>
 
-                  <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                  <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[11px] text-[var(--text-secondary)]">
                     <span className="inline-flex items-center gap-1">
                       <Clock className="h-3 w-3" />
                       {formatDateTime(task.dueAt, timeZone)}

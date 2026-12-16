@@ -1,14 +1,6 @@
 'use client';
 
 import React from 'react';
-import {
-  Briefcase,
-  Calendar,
-  CalendarCheck,
-  CheckSquare,
-  ListTodo,
-  Users,
-} from 'lucide-react';
 import { formatCurrency } from '@/lib/formatters';
 import { DashboardKpiKey } from '@/store/slices/uiSlice';
 
@@ -50,113 +42,86 @@ export function DashboardKpiCards({
           ? 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3'
           : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4';
 
+  const cardClass =
+    'rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5';
+
   const cardMap: Record<DashboardKpiKey, React.ReactNode> = {
     totalLeads: (
-      <div
-        key="totalLeads"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-      >
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-medium text-slate-600">Total Leads</p>
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-600">
-            <Users className="h-4 w-4" />
-          </div>
-        </div>
-        <p className="mt-3 text-3xl font-bold text-slate-900">{totalLeads}</p>
-        <p className="mt-1.5 text-xs text-slate-500">Active leads in view</p>
+      <div key="totalLeads" className={cardClass}>
+        <p className="text-[13px] font-medium text-[var(--text-secondary)]">
+          Total Leads
+        </p>
+        <p className="mt-2.5 text-[28px] font-semibold leading-none tracking-tight tabular-nums text-[var(--text-primary)]">
+          {totalLeads}
+        </p>
+        <p className="mt-2 text-xs text-[var(--text-muted)]">
+          Active leads in view
+        </p>
       </div>
     ),
     totalDeals: (
-      <div
-        key="totalDeals"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-      >
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-medium text-slate-600">Total Deals</p>
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
-            <Briefcase className="h-4 w-4" />
-          </div>
-        </div>
-        <p className="mt-3 text-3xl font-bold text-slate-900">{totalDeals}</p>
-        <p className="mt-1.5 text-xs text-slate-500">
+      <div key="totalDeals" className={cardClass}>
+        <p className="text-[13px] font-medium text-[var(--text-secondary)]">
+          Total Deals
+        </p>
+        <p className="mt-2.5 text-[28px] font-semibold leading-none tracking-tight tabular-nums text-[var(--text-primary)]">
+          {totalDeals}
+        </p>
+        <p className="mt-2 text-xs tabular-nums text-[var(--text-muted)]">
           Open value: {formatCurrency(openDealsValue, currencyCode)}
         </p>
       </div>
     ),
     totalTasks: (
-      <div
-        key="totalTasks"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-      >
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-medium text-slate-600">Total Tasks</p>
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-50 text-violet-600">
-            <ListTodo className="h-4 w-4" />
-          </div>
-        </div>
-        <p className="mt-3 text-3xl font-bold text-slate-900">
+      <div key="totalTasks" className={cardClass}>
+        <p className="text-[13px] font-medium text-[var(--text-secondary)]">
+          Total Tasks
+        </p>
+        <p className="mt-2.5 text-[28px] font-semibold leading-none tracking-tight tabular-nums text-[var(--text-primary)]">
           {totalTasksCount}
         </p>
-        <p className="mt-1.5 text-xs text-slate-500">
+        <p className="mt-2 text-xs tabular-nums text-[var(--text-muted)]">
           {totalPendingTasksCount} open tasks
         </p>
       </div>
     ),
     todayTasks: (
-      <div
-        key="todayTasks"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-      >
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-medium text-slate-600">
-            Today&apos;s Tasks
-          </p>
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-50 text-amber-600">
-            <CheckSquare className="h-4 w-4" />
-          </div>
-        </div>
-        <p className="mt-3 text-3xl font-bold text-slate-900">
+      <div key="todayTasks" className={cardClass}>
+        <p className="text-[13px] font-medium text-[var(--text-secondary)]">
+          Today&apos;s Tasks
+        </p>
+        <p className="mt-2.5 text-[28px] font-semibold leading-none tracking-tight tabular-nums text-[var(--text-primary)]">
           {todayTasksCount}
         </p>
-        <p className="mt-1.5 text-xs text-slate-500">
+        <p className="mt-2 text-xs tabular-nums text-[var(--text-muted)]">
           {todayPendingTasksCount} pending today
         </p>
       </div>
     ),
     totalMeetings: (
-      <div
-        key="totalMeetings"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-      >
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-medium text-slate-600">Total Meetings</p>
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-600">
-            <Calendar className="h-4 w-4" />
-          </div>
-        </div>
-        <p className="mt-3 text-3xl font-bold text-slate-900">
+      <div key="totalMeetings" className={cardClass}>
+        <p className="text-[13px] font-medium text-[var(--text-secondary)]">
+          Total Meetings
+        </p>
+        <p className="mt-2.5 text-[28px] font-semibold leading-none tracking-tight tabular-nums text-[var(--text-primary)]">
           {totalMeetingsCount}
         </p>
-        <p className="mt-1.5 text-xs text-slate-500">All meetings in view</p>
+        <p className="mt-2 text-xs text-[var(--text-muted)]">
+          All meetings in view
+        </p>
       </div>
     ),
     todayMeetings: (
-      <div
-        key="todayMeetings"
-        className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
-      >
-        <div className="flex items-center justify-between">
-          <p className="text-sm font-medium text-slate-600">
-            Today&apos;s Meetings
-          </p>
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
-            <CalendarCheck className="h-4 w-4" />
-          </div>
-        </div>
-        <p className="mt-3 text-3xl font-bold text-slate-900">
+      <div key="todayMeetings" className={cardClass}>
+        <p className="text-[13px] font-medium text-[var(--text-secondary)]">
+          Today&apos;s Meetings
+        </p>
+        <p className="mt-2.5 text-[28px] font-semibold leading-none tracking-tight tabular-nums text-[var(--text-primary)]">
           {todayMeetingsCount}
         </p>
-        <p className="mt-1.5 text-xs text-slate-500">Scheduled for today</p>
+        <p className="mt-2 text-xs text-[var(--text-muted)]">
+          Scheduled for today
+        </p>
       </div>
     ),
   };

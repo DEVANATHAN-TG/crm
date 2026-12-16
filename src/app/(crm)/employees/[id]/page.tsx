@@ -27,15 +27,14 @@ import {
 } from 'lucide-react';
 import {
   ALL_MODULES,
-  EXPLICIT_PERMISSION_PRESETS,
-  ExplicitPermissionPresetKey,
+  ALL_PERMISSION_ACTIONS,
+  buildFullCustomPermissions,
   MODULE_APPLICABLE_ACTIONS,
   sanitizeModulePermissions,
 } from '@/components/employees/employeeHelpers';
 import {
   ActionPermission,
   ModuleKey,
-  SpecialAuthority,
   UserPermissions,
 } from '@/types/crm';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
@@ -61,30 +60,11 @@ import {
 import { updateEmployeePermissions } from '@/store/slices/permissionSlice';
 import { appendAuditLog } from '@/store/slices/crmSlice';
 import { formatDateTime, formatRelativeTime } from '@/lib/formatters';
+import { StatusDot, Button } from '@/components/ui';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { ArchiveConfirmModal } from '@/components/shared/ArchiveConfirmModal';
 
 type DetailTab = 'overview' | 'permissions' | 'hierarchy' | 'audit';
-
-const ALL_ACTIONS: ActionPermission[] = [
-  'View',
-  'Create',
-  'Edit',
-  'Delete',
-  'Assign',
-  'Export',
-  'Configure',
-];
-
-const ALL_SPECIAL_AUTHORITIES: SpecialAuthority[] = [
-  'Manage Employee Permissions',
-  'Create Employee Accounts',
-  'Manage Login Accounts',
-  'Manage Reporting Hierarchy',
-  'Manage Pipeline Configuration',
-  'Manage Workspace Settings',
-  'View Security Audit Logs',
-];
 
 function EmployeeDetailContent() {
   const params = useParams<{ id: string }>();
@@ -364,40 +344,14 @@ function EmployeeDetailContent() {
     });
   };
 
-  const handleToggleAuthority = (authority: SpecialAuthority) => {
+  const handleGrantAll = () => {
     if (!canManagePermissions || draftPerms.isWorkspaceOwner) return;
-    setDraftPermsOverride((prev) => {
-      const base =
-        prev && prev.employeeId === employeeId ? prev : currentPermissions;
-      const exists = base.specialAuthorities.includes(authority);
-      return {
-        ...base,
-        specialAuthorities: exists
-          ? base.specialAuthorities.filter((a) => a !== authority)
-          : [...base.specialAuthorities, authority],
-      };
-    });
+    setDraftPermsOverride(buildFullCustomPermissions(employeeId));
   };
 
-  const handleApplyPreset = (presetKey: ExplicitPermissionPresetKey) => {
+  const handleRevokeAll = () => {
     if (!canManagePermissions || draftPerms.isWorkspaceOwner) return;
-    const preset = EXPLICIT_PERMISSION_PRESETS[presetKey];
-    const nextPerms = sanitizeModulePermissions(preset.build(employeeId));
-    dispatch(updateEmployeePermissions({ employeeId, nextPerms }));
-    dispatch(
-      appendAuditLog({
-        actorId: currentUser.id,
-        action: 'PERMISSIONS_UPDATED',
-        targetCollection: 'user_permissions',
-        targetId: employeeId,
-        newValue: `Applied preset: ${preset.label}`,
-      })
-    );
-    setDraftPermsOverride(null);
-    showFeedback(
-      'success',
-      `Applied "${preset.label}" and saved explicit permissions.`
-    );
+    setDraftPermsOverride(buildEmptyZeroInheritancePermissions(employeeId));
   };
 
   const handleSavePermissions = () => {
@@ -515,18 +469,18 @@ function EmployeeDetailContent() {
   if (!canViewEmployees) {
     return (
       <div className="mx-auto max-w-3xl py-12">
-        <div className="rounded-xl border border-rose-200 bg-rose-50 p-6 text-center">
+        <div className="rounded-[var(--radius-md)] border border-rose-200 bg-rose-50 p-6 text-center">
           <ShieldAlert className="mx-auto h-10 w-10 text-rose-600" />
-          <h1 className="mt-3 text-lg font-bold text-slate-900">
+          <h1 className="mt-3 text-lg font-bold text-[var(--text-primary)]">
             Access Restricted
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
             You do not have <span className="font-semibold">Employees: View</span>{' '}
             permission to inspect employee profiles.
           </p>
           <Link
             href="/dashboard"
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] active:bg-[var(--accent-pressed)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to Dashboard
@@ -540,18 +494,18 @@ function EmployeeDetailContent() {
   if (!employee) {
     return (
       <div className="mx-auto max-w-3xl py-12">
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-          <Users className="mx-auto h-10 w-10 text-slate-400" />
-          <h1 className="mt-3 text-lg font-bold text-slate-900">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center shadow-sm">
+          <Users className="mx-auto h-10 w-10 text-[var(--text-muted)]" />
+          <h1 className="mt-3 text-lg font-bold text-[var(--text-primary)]">
             Employee Not Found
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
             No employee record matches ID{' '}
             <code className="font-mono">{employeeId}</code>.
           </p>
           <Link
             href="/employees"
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] active:bg-[var(--accent-pressed)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to Employees
@@ -565,18 +519,18 @@ function EmployeeDetailContent() {
   if (!canAccessThisEmployee) {
     return (
       <div className="mx-auto max-w-3xl py-12">
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center">
+        <div className="rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 p-6 text-center">
           <Lock className="mx-auto h-10 w-10 text-amber-600" />
-          <h1 className="mt-3 text-lg font-bold text-slate-900">
+          <h1 className="mt-3 text-lg font-bold text-[var(--text-primary)]">
             Access Restricted
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
             Your current access level does not grant permission to view{' '}
             <span className="font-semibold">{employee.fullName}</span>.
           </p>
           <Link
             href="/employees"
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] active:bg-[var(--accent-pressed)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to Employees
@@ -593,30 +547,34 @@ function EmployeeDetailContent() {
       {/* Top Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Link
-            href="/employees"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Directory
+          <Link href="/employees">
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<ArrowLeft className="h-3.5 w-3.5" />}
+            >
+              Directory
+            </Button>
           </Link>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-bold text-slate-900">
+              <h1 className="text-[20px] font-semibold leading-tight tracking-[-0.015em] text-[var(--text-primary)]">
                 {employee.fullName}
               </h1>
-              <StatusBadge
+              <StatusDot
                 status={authAccount?.status ?? employee.accountStatus}
               />
-              {employee.isArchived && <StatusBadge status="Archived" />}
+              {employee.isArchived && (
+                <StatusDot status="Archived" tone="muted" />
+              )}
               {isOwnerEmployee && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-200">
+                <span className="inline-flex items-center gap-1 rounded bg-[var(--accent-tint)] px-2 py-0.5 text-xs font-semibold text-[var(--accent)]">
                   <ShieldCheck className="h-3 w-3" />
                   Workspace Owner
                 </span>
               )}
             </div>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
               Employee ID: <span className="font-mono">{employee.id}</span> ·{' '}
               {employee.designation || 'No designation'}
             </p>
@@ -624,42 +582,36 @@ function EmployeeDetailContent() {
         </div>
 
         {canArchiveEmployee && !isOwnerEmployee && (
-          <button
-            type="button"
-            onClick={() => setArchiveModalOpen(true)}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold ${employee.isArchived
-              ? 'border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-              : 'border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
-              }`}
-          >
-            {employee.isArchived ? (
-              <>
+          <Button
+            variant={employee.isArchived ? 'secondary' : 'danger'}
+            size="sm"
+            icon={
+              employee.isArchived ? (
                 <RotateCcw className="h-3.5 w-3.5" />
-                Restore Employee
-              </>
-            ) : (
-              <>
+              ) : (
                 <Archive className="h-3.5 w-3.5" />
-                Archive Employee
-              </>
-            )}
-          </button>
+              )
+            }
+            onClick={() => setArchiveModalOpen(true)}
+          >
+            {employee.isArchived ? 'Restore Employee' : 'Archive Employee'}
+          </Button>
         )}
       </div>
 
       {/* Feedback Banner */}
       {feedback && (
         <div
-          className={`flex items-center justify-between rounded-xl border px-4 py-3 text-xs font-medium ${feedback.type === 'success'
-            ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-            : 'border-rose-200 bg-rose-50 text-rose-800'
+          className={`flex items-center justify-between rounded-[var(--radius-md)] border px-4 py-3 text-xs font-medium ${feedback.type === 'success'
+            ? 'border-[var(--status-won)]/30 bg-[var(--status-won)]/10 text-[var(--status-won)]'
+            : 'border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 text-[var(--status-lost)]'
             }`}
         >
           <div className="flex items-center gap-2">
             {feedback.type === 'success' ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--status-won)]" />
             ) : (
-              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-600" />
+              <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--status-lost)]" />
             )}
             <span>{feedback.text}</span>
           </div>
@@ -674,7 +626,7 @@ function EmployeeDetailContent() {
       )}
 
       {/* Clean Tab Switcher */}
-      <div className="border-b border-slate-200">
+      <div className="border-b border-[var(--border)]">
         <nav className="-mb-px flex flex-wrap gap-4" aria-label="Employee tabs">
           {(
             [
@@ -691,9 +643,9 @@ function EmployeeDetailContent() {
               key={tab.key}
               type="button"
               onClick={() => setActiveTab(tab.key)}
-              className={`border-b-2 px-1 py-2.5 text-sm font-medium transition-colors ${activeTab === tab.key
-                ? 'border-indigo-600 text-indigo-600'
-                : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'
+              className={`border-b-2 px-1 py-2.5 text-sm font-medium transition-colors cursor-pointer ${activeTab === tab.key
+                ? 'border-[var(--accent)] text-[var(--accent)]'
+                : 'border-transparent text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
                 }`}
             >
               {tab.label}
@@ -706,17 +658,17 @@ function EmployeeDetailContent() {
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {/* Employee Profile Card */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
               <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--accent-tint)] text-[var(--accent)]">
                   <UserCog className="h-4 w-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">
+                  <h2 className="text-sm font-bold text-[var(--text-primary)]">
                     Employee Profile
                   </h2>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-[var(--text-secondary)]">
                     Directory identity record (
                     <code className="font-mono">employees</code>)
                   </p>
@@ -731,7 +683,7 @@ function EmployeeDetailContent() {
                   <button
                     type="button"
                     onClick={handleStartEditProfile}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]"
                   >
                     <Edit3 className="h-3 w-3" />
                     Edit
@@ -744,7 +696,7 @@ function EmployeeDetailContent() {
               <form onSubmit={handleSaveProfile} className="mt-4 space-y-3">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                    <label className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
                       Full Name
                     </label>
                     <input
@@ -757,11 +709,11 @@ function EmployeeDetailContent() {
                           fullName: e.target.value,
                         }))
                       }
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 outline-none focus:border-indigo-500"
+                      className="w-full rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                    <label className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
                       Email
                     </label>
                     <input
@@ -772,16 +724,16 @@ function EmployeeDetailContent() {
                       onChange={(e) =>
                         setProfileForm((p) => ({ ...p, email: e.target.value }))
                       }
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 outline-none focus:border-indigo-500 disabled:bg-slate-100 disabled:text-slate-500"
+                      className="w-full rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)] disabled:bg-[var(--surface-subtle)] disabled:text-[var(--text-secondary)]"
                     />
                     {isOwnerEmployee && (
-                      <p className="mt-1 text-[11px] text-slate-400">
+                      <p className="mt-1 text-[11px] text-[var(--text-muted)]">
                         Owner email cannot be reassigned.
                       </p>
                     )}
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                    <label className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
                       Phone
                     </label>
                     <input
@@ -790,11 +742,11 @@ function EmployeeDetailContent() {
                       onChange={(e) =>
                         setProfileForm((p) => ({ ...p, phone: e.target.value }))
                       }
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 outline-none focus:border-indigo-500"
+                      className="w-full rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                    <label className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
                       Department
                     </label>
                     <input
@@ -806,11 +758,11 @@ function EmployeeDetailContent() {
                           department: e.target.value,
                         }))
                       }
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 outline-none focus:border-indigo-500"
+                      className="w-full rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                    <label className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
                       Designation (Metadata)
                     </label>
                     <input
@@ -822,7 +774,7 @@ function EmployeeDetailContent() {
                           designation: e.target.value,
                         }))
                       }
-                      className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-900 outline-none focus:border-indigo-500"
+                      className="w-full rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-sm text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                     />
                   </div>
                 </div>
@@ -830,13 +782,13 @@ function EmployeeDetailContent() {
                   <button
                     type="button"
                     onClick={() => setIsEditingProfile(false)}
-                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    className="rounded-lg border border-[var(--border-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                    className="rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] active:bg-[var(--accent-pressed)]"
                   >
                     Save Profile
                   </button>
@@ -845,19 +797,19 @@ function EmployeeDetailContent() {
             ) : (
               <dl className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                     Full Name
                   </dt>
-                  <dd className="mt-1 text-sm font-semibold text-slate-900">
+                  <dd className="mt-1 text-sm font-semibold text-[var(--text-primary)]">
                     {employee.fullName}
                   </dd>
                 </div>
 
                 <div>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                     Archive Status
                   </dt>
-                  <dd className="mt-1 text-sm text-slate-700">
+                  <dd className="mt-1 text-sm text-[var(--text-primary)]">
                     {employee.isArchived
                       ? 'Archived (Soft Deleted)'
                       : 'Active Record'}
@@ -865,39 +817,39 @@ function EmployeeDetailContent() {
                 </div>
 
                 <div>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                     Email Address
                   </dt>
-                  <dd className="mt-1 flex items-center gap-1.5 text-sm text-slate-700">
-                    <Mail className="h-3.5 w-3.5 text-slate-400" />
+                  <dd className="mt-1 flex items-center gap-1.5 text-sm text-[var(--text-primary)]">
+                    <Mail className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                     <span>{employee.email}</span>
                   </dd>
                 </div>
 
                 <div>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                     Phone
                   </dt>
-                  <dd className="mt-1 flex items-center gap-1.5 text-sm text-slate-700">
-                    <Phone className="h-3.5 w-3.5 text-slate-400" />
+                  <dd className="mt-1 flex items-center gap-1.5 text-sm text-[var(--text-primary)]">
+                    <Phone className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                     <span>{employee.phone || '—'}</span>
                   </dd>
                 </div>
 
                 <div>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                     Department
                   </dt>
-                  <dd className="mt-1 text-sm text-slate-700">
+                  <dd className="mt-1 text-sm text-[var(--text-primary)]">
                     {employee.department || '—'}
                   </dd>
                 </div>
 
                 <div>
-                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                     Created At
                   </dt>
-                  <dd className="mt-1 text-sm text-slate-700">
+                  <dd className="mt-1 text-sm text-[var(--text-primary)]">
                     {formatDateTime(employee.createdAt, workspace.timeZone)}
                   </dd>
                 </div>
@@ -911,7 +863,7 @@ function EmployeeDetailContent() {
                       Metadata Only — Zero Permissions
                     </span>
                   </div>
-                  <dd className="mt-1 text-sm font-medium text-slate-900">
+                  <dd className="mt-1 text-sm font-medium text-[var(--text-primary)]">
                     {employee.designation || 'Unassigned'}
                   </dd>
                 </div>
@@ -920,17 +872,17 @@ function EmployeeDetailContent() {
           </section>
 
           {/* Decoupled AuthAccount Panel */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
               <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--surface-subtle)] text-[var(--text-primary)]">
                   <KeyRound className="h-4 w-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">
+                  <h2 className="text-sm font-bold text-[var(--text-primary)]">
                     Decoupled AuthAccount
                   </h2>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-[var(--text-secondary)]">
                     Credential &amp; login lifecycle (
                     <code className="font-mono">auth_accounts</code>)
                   </p>
@@ -947,22 +899,22 @@ function EmployeeDetailContent() {
               <div className="mt-4 space-y-4">
                 <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                       Auth Status
                     </dt>
                     <dd className="mt-1 flex items-center gap-2">
                       <StatusBadge status={authAccount.status} />
-                      <span className="font-mono text-xs text-slate-500">
+                      <span className="font-mono text-xs text-[var(--text-secondary)]">
                         {authAccount.id}
                       </span>
                     </dd>
                   </div>
 
                   <div>
-                    <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                       Failed Login Attempts
                     </dt>
-                    <dd className="mt-1 flex items-center gap-2 text-sm font-semibold text-slate-900">
+                    <dd className="mt-1 flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
                       <span>{authAccount.failedLoginAttempts}</span>
                       {authAccount.failedLoginAttempts >= 3 && (
                         <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200">
@@ -973,20 +925,20 @@ function EmployeeDetailContent() {
                   </div>
 
                   <div>
-                    <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                       Last Login
                     </dt>
-                    <dd className="mt-1 text-sm text-slate-700">
+                    <dd className="mt-1 text-sm text-[var(--text-primary)]">
                       {authAccount.lastLoginAt ? (
                         <div>
-                          <span className="font-medium text-slate-900">
+                          <span className="font-medium text-[var(--text-primary)]">
                             {formatRelativeTime(
                               authAccount.lastLoginAt,
                               workspace.timeZone,
                               now
                             )}
                           </span>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="text-[11px] text-[var(--text-secondary)]">
                             {formatDateTime(
                               authAccount.lastLoginAt,
                               workspace.timeZone
@@ -994,16 +946,16 @@ function EmployeeDetailContent() {
                           </div>
                         </div>
                       ) : (
-                        <span className="text-slate-400">Never signed in</span>
+                        <span className="text-[var(--text-muted)]">Never signed in</span>
                       )}
                     </dd>
                   </div>
 
                   <div>
-                    <dt className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                    <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                       48h Activation Window
                     </dt>
-                    <dd className="mt-1 text-sm text-slate-700">
+                    <dd className="mt-1 text-sm text-[var(--text-primary)]">
                       {authAccount.status === 'Pending' &&
                         authAccount.activationExpiresAt ? (
                         <div>
@@ -1018,7 +970,7 @@ function EmployeeDetailContent() {
                               ? 'Expired (48h TTL elapsed)'
                               : 'Pending Activation'}
                           </span>
-                          <div className="mt-1 text-[11px] text-slate-500">
+                          <div className="mt-1 text-[11px] text-[var(--text-secondary)]">
                             Expires:{' '}
                             {formatDateTime(
                               authAccount.activationExpiresAt,
@@ -1027,7 +979,7 @@ function EmployeeDetailContent() {
                           </div>
                         </div>
                       ) : (
-                        <span className="text-xs text-slate-500">
+                        <span className="text-xs text-[var(--text-secondary)]">
                           {authAccount.status === 'Active'
                             ? 'Activated'
                             : 'No pending invite'}
@@ -1038,8 +990,8 @@ function EmployeeDetailContent() {
                 </dl>
 
                 {/* Auth Lifecycle Action Buttons */}
-                <div className="border-t border-slate-100 pt-4">
-                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                <div className="border-t border-[var(--border)] pt-4">
+                  <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                     Credential Lifecycle Actions
                   </p>
                   {canManageAuth ? (
@@ -1048,7 +1000,7 @@ function EmployeeDetailContent() {
                         type="button"
                         disabled={authAccount.status === 'Active'}
                         onClick={() => handleAuthAction('Activate')}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] active:bg-[var(--accent-pressed)] disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         <UserCheck className="h-3.5 w-3.5" />
                         Activate
@@ -1070,7 +1022,7 @@ function EmployeeDetailContent() {
                         type="button"
                         disabled={authAccount.failedLoginAttempts === 0}
                         onClick={() => handleAuthAction('ResetFailedAttempts')}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-subtle)] disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <RotateCcw className="h-3.5 w-3.5" />
                         Reset Failed Attempts
@@ -1079,14 +1031,14 @@ function EmployeeDetailContent() {
                       <button
                         type="button"
                         onClick={() => handleAuthAction('ResendInvite')}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent)]/30 bg-[var(--accent-tint)] px-3 py-1.5 text-xs font-semibold text-[var(--accent)] hover:bg-indigo-100"
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
                         Resend Invite
                       </button>
                     </div>
                   ) : (
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-[var(--text-secondary)]">
                       Requires <span className="font-semibold">Manage Login Accounts</span>{' '}
                       authority to modify login credentials.
                     </p>
@@ -1094,7 +1046,7 @@ function EmployeeDetailContent() {
                 </div>
               </div>
             ) : (
-              <p className="mt-4 text-sm text-slate-500">
+              <p className="mt-4 text-sm text-[var(--text-secondary)]">
                 No decoupled AuthAccount found for this employee.
               </p>
             )}
@@ -1104,15 +1056,15 @@ function EmployeeDetailContent() {
 
       {/* Tab 2: Interactive Zero-Inheritance Permission Matrix (No Visibility Scope UI) */}
       {activeTab === 'permissions' && (
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
+        <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border)] pb-4">
             <div>
-              <h2 className="text-base font-bold text-slate-900">
+              <h2 className="text-base font-bold text-[var(--text-primary)]">
                 Permission
               </h2>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                 Explicit per-module action permissions for{' '}
-                <span className="font-semibold text-slate-700">
+                <span className="font-semibold text-[var(--text-primary)]">
                   {employee.fullName}
                 </span>
                 .
@@ -1123,7 +1075,14 @@ function EmployeeDetailContent() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => handleApplyPreset('REVOKE_ALL')}
+                  onClick={handleGrantAll}
+                  className="rounded-lg border border-[var(--accent)]/30 bg-[var(--accent-tint)] px-3 py-1.5 text-xs font-semibold text-[var(--accent)] hover:bg-indigo-100"
+                >
+                  Grant All
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRevokeAll}
                   className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
                 >
                   Revoke All
@@ -1132,7 +1091,7 @@ function EmployeeDetailContent() {
                   type="button"
                   disabled={!isDirty}
                   onClick={handleSavePermissions}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] active:bg-[var(--accent-pressed)] disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Save className="h-3.5 w-3.5" />
                   {isDirty ? 'Save Permissions' : 'Saved'}
@@ -1142,8 +1101,8 @@ function EmployeeDetailContent() {
           </div>
 
           {draftPerms.isWorkspaceOwner && (
-            <div className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+            <div className="mt-3 flex items-center gap-2 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-tint)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent-text)]">
+              <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--accent-text)]" />
               <span>
                 Workspace Owner has full unrestricted access across all 10
                 modules and special authorities.
@@ -1152,8 +1111,8 @@ function EmployeeDetailContent() {
           )}
 
           {!canManagePermissions && !draftPerms.isWorkspaceOwner && (
-            <div className="mt-3 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
-              <Lock className="h-4 w-4 shrink-0 text-slate-400" />
+            <div className="mt-3 flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
+              <Lock className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
               <span>
                 Read-only view. Editing requires{' '}
                 <span className="font-semibold">
@@ -1165,24 +1124,24 @@ function EmployeeDetailContent() {
           )}
 
           {/* Matrix Table */}
-          <div className="mt-4 overflow-x-auto rounded-lg border border-slate-200">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-              <thead className="bg-slate-50">
+          <div className="mt-4 overflow-x-auto rounded-lg border border-[var(--border)]">
+            <table className="min-w-full divide-y divide-[var(--border)] text-left text-xs">
+              <thead className="bg-[var(--surface-subtle)]">
                 <tr>
-                  <th className="px-4 py-3 font-semibold text-slate-700">
+                  <th className="px-4 py-3 font-semibold text-[var(--text-primary)]">
                     Module
                   </th>
-                  {ALL_ACTIONS.map((action) => (
+                  {ALL_PERMISSION_ACTIONS.map((action) => (
                     <th
                       key={action}
-                      className="px-2.5 py-3 text-center font-semibold text-slate-700"
+                      className="px-2.5 py-3 text-center font-semibold text-[var(--text-primary)]"
                     >
                       {action}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
+              <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
                 {ALL_MODULES.map((mod) => {
                   const rule = draftPerms.modulePermissions[mod] ?? {
                     actions: [],
@@ -1192,11 +1151,11 @@ function EmployeeDetailContent() {
                     !canManagePermissions || draftPerms.isWorkspaceOwner;
 
                   return (
-                    <tr key={mod} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3 font-semibold text-slate-900">
+                    <tr key={mod} className="hover:bg-[var(--surface-subtle)]/70">
+                      <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">
                         {mod}
                       </td>
-                      {ALL_ACTIONS.map((action) => {
+                      {ALL_PERMISSION_ACTIONS.map((action) => {
                         const isApplicable =
                           MODULE_APPLICABLE_ACTIONS[mod].includes(action);
                         if (!isApplicable) {
@@ -1222,7 +1181,7 @@ function EmployeeDetailContent() {
                               checked={checked}
                               disabled={isReadOnly}
                               onChange={() => handleToggleAction(mod, action)}
-                              className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-60"
+                              className="h-4 w-4 rounded border-[var(--border-strong)] text-[var(--accent)] focus:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60"
                             />
                           </td>
                         );
@@ -1233,60 +1192,22 @@ function EmployeeDetailContent() {
               </tbody>
             </table>
           </div>
-
-          {/* Special Authorities */}
-          <div className="mt-5 border-t border-slate-100 pt-4">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-slate-500">
-              Special Authorities
-            </h3>
-            <div className="mt-2.5 flex flex-wrap gap-2">
-              {ALL_SPECIAL_AUTHORITIES.map((authority) => {
-                const enabled =
-                  draftPerms.isWorkspaceOwner ||
-                  draftPerms.specialAuthorities.includes(authority);
-                const isReadOnly =
-                  !canManagePermissions || draftPerms.isWorkspaceOwner;
-
-                return (
-                  <label
-                    key={authority}
-                    className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${enabled
-                      ? 'border-indigo-200 bg-indigo-50 text-indigo-800'
-                      : 'border-slate-200 bg-white text-slate-600'
-                      } ${isReadOnly
-                        ? 'cursor-not-allowed opacity-75'
-                        : 'cursor-pointer hover:bg-slate-50'
-                      }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={enabled}
-                      disabled={isReadOnly}
-                      onChange={() => handleToggleAuthority(authority)}
-                      className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                    />
-                    <span>{authority}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
         </section>
       )}
 
       {/* Tab 3: Reporting Line Manager & Subordinate Hierarchy */}
       {activeTab === 'hierarchy' && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+          <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+            <div className="flex items-center gap-2 border-b border-[var(--border)] pb-3">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-50 text-purple-700">
                 <GitBranch className="h-4 w-4" />
               </div>
               <div>
-                <h2 className="text-sm font-bold text-slate-900">
+                <h2 className="text-sm font-bold text-[var(--text-primary)]">
                   Reporting Line Manager
                 </h2>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-[var(--text-secondary)]">
                   Explicit edge in{' '}
                   <code className="font-mono">reporting_hierarchies</code> with
                   cycle protection
@@ -1295,24 +1216,24 @@ function EmployeeDetailContent() {
             </div>
 
             <div className="mt-4 space-y-4">
-              <div className="rounded-lg bg-slate-50 p-3 text-xs">
-                <span className="font-semibold text-slate-500">
+              <div className="rounded-lg bg-[var(--surface-subtle)] p-3 text-xs">
+                <span className="font-semibold text-[var(--text-secondary)]">
                   Current Manager:{' '}
                 </span>
                 {currentSupervisor ? (
                   <Link
                     href={`/employees/${currentSupervisor.id}`}
-                    className="font-semibold text-indigo-600 hover:underline"
+                    className="font-semibold text-[var(--accent)] hover:underline"
                   >
                     {currentSupervisor.fullName}
                   </Link>
                 ) : (
-                  <span className="font-medium text-slate-700">
+                  <span className="font-medium text-[var(--text-primary)]">
                     None (Top-level / Workspace Root)
                   </span>
                 )}
                 {activeHierarchyRecord?.effectiveFrom && (
-                  <p className="mt-1 text-[11px] text-slate-500">
+                  <p className="mt-1 text-[11px] text-[var(--text-secondary)]">
                     Effective from{' '}
                     {formatDateTime(
                       activeHierarchyRecord.effectiveFrom,
@@ -1325,7 +1246,7 @@ function EmployeeDetailContent() {
               <div>
                 <label
                   htmlFor="reporting-manager-select"
-                  className="block text-xs font-semibold text-slate-700"
+                  className="block text-xs font-semibold text-[var(--text-primary)]"
                 >
                   Assign Reporting Manager
                 </label>
@@ -1340,7 +1261,7 @@ function EmployeeDetailContent() {
                         value: e.target.value,
                       })
                     }
-                    className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none disabled:cursor-not-allowed disabled:bg-slate-100"
+                    className="flex-1 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none disabled:cursor-not-allowed disabled:bg-[var(--surface-subtle)]"
                   >
                     <option value="">No Manager (Top-level)</option>
                     {candidateManagers.map(({ employee: mgr, createsCycle }) => (
@@ -1365,7 +1286,7 @@ function EmployeeDetailContent() {
                         (employee.supervisorEmployeeId ?? '')
                       }
                       onClick={handleSaveManager}
-                      className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
+                      className="rounded-lg bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] active:bg-[var(--accent-pressed)] disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       Update Manager
                     </button>
@@ -1383,17 +1304,17 @@ function EmployeeDetailContent() {
             </div>
           </section>
 
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
               <div className="flex items-center gap-2">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-700">
                   <Users className="h-4 w-4" />
                 </div>
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">
+                  <h2 className="text-sm font-bold text-[var(--text-primary)]">
                     Direct Reports &amp; Subordinate Hierarchy
                   </h2>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-[var(--text-secondary)]">
                     {directReports.length} direct · {subordinateIds.length}{' '}
                     total subordinates
                   </p>
@@ -1403,15 +1324,15 @@ function EmployeeDetailContent() {
 
             <div className="mt-4 space-y-4">
               <div>
-                <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                   Direct Reports ({directReports.length})
                 </h3>
                 {directReports.length === 0 ? (
-                  <p className="mt-1.5 text-xs text-slate-500">
+                  <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
                     No direct reports assigned.
                   </p>
                 ) : (
-                  <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
+                  <ul className="mt-2 divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
                     {directReports.map((sub) => (
                       <li
                         key={sub.id}
@@ -1420,11 +1341,11 @@ function EmployeeDetailContent() {
                         <div>
                           <Link
                             href={`/employees/${sub.id}`}
-                            className="font-semibold text-indigo-600 hover:underline"
+                            className="font-semibold text-[var(--accent)] hover:underline"
                           >
                             {sub.fullName}
                           </Link>
-                          <p className="text-[11px] text-slate-500">
+                          <p className="text-[11px] text-[var(--text-secondary)]">
                             {sub.designation || 'No designation'} (metadata)
                           </p>
                         </div>
@@ -1436,15 +1357,15 @@ function EmployeeDetailContent() {
               </div>
 
               <div>
-                <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                <h3 className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                   Indirect Subordinates ({indirectSubordinates.length})
                 </h3>
                 {indirectSubordinates.length === 0 ? (
-                  <p className="mt-1.5 text-xs text-slate-500">
+                  <p className="mt-1.5 text-xs text-[var(--text-secondary)]">
                     No multi-level indirect subordinates.
                   </p>
                 ) : (
-                  <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
+                  <ul className="mt-2 divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
                     {indirectSubordinates.map((sub) => (
                       <li
                         key={sub.id}
@@ -1453,11 +1374,11 @@ function EmployeeDetailContent() {
                         <div>
                           <Link
                             href={`/employees/${sub.id}`}
-                            className="font-semibold text-indigo-600 hover:underline"
+                            className="font-semibold text-[var(--accent)] hover:underline"
                           >
                             {sub.fullName}
                           </Link>
-                          <p className="text-[11px] text-slate-500">
+                          <p className="text-[11px] text-[var(--text-secondary)]">
                             {sub.designation || 'No designation'} (metadata)
                           </p>
                         </div>
@@ -1474,32 +1395,32 @@ function EmployeeDetailContent() {
 
       {/* Tab 4: Recent Security & Permission Audit Trail */}
       {activeTab === 'audit' && (
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-sm font-bold text-slate-900">
+        <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-sm">
+          <h2 className="text-sm font-bold text-[var(--text-primary)]">
             Recent Security &amp; Lifecycle Audit Logs
           </h2>
           {employeeAuditLogs.length === 0 ? (
-            <p className="mt-2 text-xs text-slate-500">
+            <p className="mt-2 text-xs text-[var(--text-secondary)]">
               No security audit events recorded for this employee yet.
             </p>
           ) : (
-            <ul className="mt-3 divide-y divide-slate-100">
+            <ul className="mt-3 divide-y divide-[var(--border)]">
               {employeeAuditLogs.map((log) => (
                 <li
                   key={log.id}
                   className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
                 >
                   <div>
-                    <span className="font-mono font-semibold text-slate-800">
+                    <span className="font-mono font-semibold text-[var(--text-primary)]">
                       {log.action}
                     </span>
                     {log.newValue && (
-                      <span className="ml-2 text-slate-600">
+                      <span className="ml-2 text-[var(--text-secondary)]">
                         {log.newValue}
                       </span>
                     )}
                   </div>
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-[11px] text-[var(--text-muted)]">
                     {formatRelativeTime(log.createdAt, workspace.timeZone, now)}
                   </span>
                 </li>
@@ -1524,7 +1445,7 @@ function EmployeeDetailContent() {
 export default function EmployeeDetailPage() {
   return (
     <Suspense
-      fallback={<div className="p-6 text-sm text-slate-500">Loading...</div>}
+      fallback={<div className="p-6 text-sm text-[var(--text-secondary)]">Loading...</div>}
     >
       <EmployeeDetailContent />
     </Suspense>

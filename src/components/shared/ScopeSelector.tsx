@@ -27,12 +27,12 @@ export function ScopeSelector({
   return (
     <div className="inline-flex flex-wrap items-center gap-2">
       {!compact && (
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600">
-          <Eye className="h-3.5 w-3.5 text-indigo-600" />
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
+          <Eye className="h-3.5 w-3.5 text-[var(--accent)]" />
           {label}:
         </span>
       )}
-      <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+      <div className="inline-flex rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5">
         {VISIBILITY_SCOPE_ORDER.map((scope, idx) => {
           const isAllowed = maxIndex === -1 ? true : idx <= maxIndex;
           const isSelected = value === scope;
@@ -48,12 +48,12 @@ export function ScopeSelector({
                   ? VISIBILITY_SCOPE_LABELS[scope]
                   : `Requires ${VISIBILITY_SCOPE_LABELS[scope]} permission`
               }
-              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-1 rounded-[4px] px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
                 isSelected
-                  ? 'bg-white text-indigo-700 shadow-sm ring-1 ring-slate-200'
+                  ? 'bg-[var(--accent-tint)] text-[var(--accent)]'
                   : isAllowed
-                  ? 'text-slate-600 hover:text-slate-900'
-                  : 'cursor-not-allowed text-slate-300'
+                  ? 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  : 'cursor-not-allowed text-[var(--text-muted)] opacity-50'
               }`}
             >
               {!isAllowed && <Lock className="h-3 w-3" />}

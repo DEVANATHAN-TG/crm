@@ -26,7 +26,14 @@ import {
 } from '@/store/slices/crmSlice';
 import { Pipeline, PipelineStage } from '@/types/crm';
 import { formatCurrency } from '@/lib/formatters';
-import { StatusBadge } from '@/components/shared/StatusBadge';
+import {
+  Button,
+  Input,
+  StatusDot,
+  Table,
+  TableColumn,
+} from '@/components/ui';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { PipelineStageModal } from '@/components/pipelines/PipelineStageModal';
 
 export default function PipelinesConfigurationPage() {
@@ -68,12 +75,14 @@ export default function PipelinesConfigurationPage() {
 
   if (!canViewPipelines) {
     return (
-      <div className="mx-auto mt-12 max-w-lg rounded-xl border border-rose-200 bg-white p-8 text-center shadow-sm">
-        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600">
+      <div className="mx-auto mt-12 max-w-lg rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--status-lost)]/10 text-[var(--status-lost)]">
           <ShieldAlert className="h-6 w-6" />
         </div>
-        <h1 className="text-lg font-bold text-slate-900">Access Restricted</h1>
-        <p className="mt-1.5 text-sm text-slate-600">
+        <h1 className="text-[16px] font-semibold text-[var(--text-primary)]">
+          Access Restricted
+        </h1>
+        <p className="mt-1.5 text-[13px] text-[var(--text-secondary)]">
           You do not have <span className="font-semibold">Pipelines: View</span>{' '}
           permission in {workspace.companyName}.
         </p>
@@ -183,43 +192,36 @@ export default function PipelinesConfigurationPage() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">
-            Pipelines & Stage Configuration
-          </h1>
-          <p className="text-sm text-slate-500">
-            Configure sales pipelines, stage order, and win probabilities for{' '}
-            {workspace.companyName}
-          </p>
-        </div>
-
-        {canConfigurePipelines ? (
-          <button
-            type="button"
-            onClick={() => setCreatingPipeline((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
-          >
-            <Plus className="h-4 w-4" />
-            New Pipeline
-          </button>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600">
-            <Lock className="h-3.5 w-3.5 text-amber-600" />
-            Read-Only (Requires Manage Pipeline Configuration)
-          </span>
-        )}
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="Pipelines"
+        subtitle={`Configure sales pipelines, stage order, and win probabilities for ${workspace.companyName}.`}
+        primaryAction={
+          canConfigurePipelines ? (
+            <Button
+              variant="primary"
+              size="md"
+              icon={<Plus className="h-4 w-4" />}
+              onClick={() => setCreatingPipeline((prev) => !prev)}
+            >
+              New Pipeline
+            </Button>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1.5 text-[12px] font-medium text-[var(--text-secondary)]">
+              <Lock className="h-3.5 w-3.5 text-[var(--status-proposal)]" />
+              Read-Only
+            </span>
+          )
+        }
+      />
 
       {warningMsg && (
-        <div className="flex items-center justify-between rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+        <div className="flex items-center justify-between rounded-[var(--radius-md)] border border-[var(--status-proposal)]/30 bg-[var(--status-proposal)]/10 px-4 py-3 text-[13px] text-[var(--text-primary)]">
           <span>{warningMsg}</span>
           <button
             type="button"
             onClick={() => setWarningMsg(null)}
-            className="font-semibold underline"
+            className="text-[12px] font-semibold text-[var(--accent)] hover:underline cursor-pointer"
           >
             Dismiss
           </button>
@@ -229,33 +231,31 @@ export default function PipelinesConfigurationPage() {
       {creatingPipeline && canConfigurePipelines && (
         <form
           onSubmit={handleCreatePipeline}
-          className="flex flex-wrap items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-4"
+          className="flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4"
         >
-          <input
-            type="text"
-            required
-            value={newPipelineName}
-            onChange={(e) => setNewPipelineName(e.target.value)}
-            placeholder="New pipeline name (e.g., Cybersecurity Retainers)..."
-            className="min-w-[260px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600"
-          />
-          <button
-            type="submit"
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-          >
+          <div className="min-w-[260px] flex-1">
+            <Input
+              type="text"
+              required
+              value={newPipelineName}
+              onChange={(e) => setNewPipelineName(e.target.value)}
+              placeholder="New pipeline name (e.g., Cybersecurity Retainers)..."
+            />
+          </div>
+          <Button type="submit" variant="primary" size="md">
             Create Pipeline
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="secondary"
+            size="md"
             onClick={() => setCreatingPipeline(false)}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
           >
             Cancel
-          </button>
+          </Button>
         </form>
       )}
 
-      {/* Pipelines List */}
       <div className="space-y-6">
         {pipelines
           .filter((p) => !p.isArchived)
@@ -264,34 +264,198 @@ export default function PipelinesConfigurationPage() {
               .filter((s) => !s.isArchived)
               .sort((a, b) => a.stageOrder - b.stageOrder);
 
+            type StageRow = PipelineStage & { index: number };
+            const rows: StageRow[] = activeStages.map((s, index) => ({
+              ...s,
+              index,
+            }));
+
+            const columns: TableColumn<StageRow>[] = [
+              {
+                key: 'order',
+                header: 'Order',
+                width: '72px',
+                render: (stage) => (
+                  <span className="font-mono text-[12px] tabular-nums text-[var(--text-muted)]">
+                    #{stage.index + 1}
+                  </span>
+                ),
+              },
+              {
+                key: 'stageName',
+                header: 'Stage Name',
+                render: (stage) => (
+                  <span className="font-medium text-[var(--text-primary)]">
+                    {stage.stageName}
+                  </span>
+                ),
+              },
+              {
+                key: 'category',
+                header: 'Category',
+                render: (stage) => <StatusDot status={stage.stageCategory} />,
+              },
+              {
+                key: 'probability',
+                header: 'Win Probability',
+                align: 'right',
+                render: (stage) => (
+                  <span className="font-medium tabular-nums text-[var(--text-secondary)]">
+                    {stage.probability ?? 0}%
+                  </span>
+                ),
+              },
+              {
+                key: 'activeDeals',
+                header: 'Active Deals',
+                align: 'right',
+                render: (stage) => {
+                  const metrics = stageDealMetrics.get(stage.id) ?? {
+                    count: 0,
+                    openValue: 0,
+                  };
+                  return (
+                    <span className="tabular-nums text-[var(--text-secondary)]">
+                      {metrics.count}
+                    </span>
+                  );
+                },
+              },
+              {
+                key: 'openValue',
+                header: 'Open Value',
+                align: 'right',
+                render: (stage) => {
+                  const metrics = stageDealMetrics.get(stage.id) ?? {
+                    count: 0,
+                    openValue: 0,
+                  };
+                  return (
+                    <span className="font-medium tabular-nums text-[var(--text-primary)]">
+                      {formatCurrency(metrics.openValue, workspace.currencyCode)}
+                    </span>
+                  );
+                },
+              },
+              ...(canConfigurePipelines
+                ? [
+                    {
+                      key: 'actions',
+                      header: '',
+                      align: 'right' as const,
+                      width: '140px',
+                      render: (stage: StageRow) => {
+                        const metrics = stageDealMetrics.get(stage.id) ?? {
+                          count: 0,
+                          openValue: 0,
+                        };
+                        const hasActiveDeals = metrics.count > 0;
+                        return (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={stage.index === 0}
+                              onClick={() =>
+                                handleReorderStage(
+                                  pipeline.id,
+                                  stage.id,
+                                  'up'
+                                )
+                              }
+                              title="Move Up"
+                              aria-label={`Move ${stage.stageName} up`}
+                              className="rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <ArrowUp className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={stage.index === activeStages.length - 1}
+                              onClick={() =>
+                                handleReorderStage(
+                                  pipeline.id,
+                                  stage.id,
+                                  'down'
+                                )
+                              }
+                              title="Move Down"
+                              aria-label={`Move ${stage.stageName} down`}
+                              className="rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
+                            >
+                              <ArrowDown className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setStageModal({
+                                  pipelineId: pipeline.id,
+                                  stage,
+                                  nextOrder: stage.stageOrder,
+                                })
+                              }
+                              title="Edit Stage"
+                              aria-label={`Edit ${stage.stageName}`}
+                              className="rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--accent)] cursor-pointer"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleArchiveStage(pipeline.id, stage)
+                              }
+                              title={
+                                hasActiveDeals
+                                  ? 'Cannot archive stage with active deals'
+                                  : 'Archive Stage'
+                              }
+                              aria-label={`Archive ${stage.stageName}`}
+                              className={`rounded-[var(--radius-sm)] p-1.5 hover:bg-[var(--surface-subtle)] ${
+                                hasActiveDeals
+                                  ? 'cursor-not-allowed text-[var(--text-muted)]/40'
+                                  : 'cursor-pointer text-[var(--status-proposal)] hover:text-[var(--status-lost)]'
+                              }`}
+                            >
+                              <Archive className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        );
+                      },
+                    },
+                  ]
+                : []),
+            ];
+
             return (
               <div
                 key={pipeline.id}
-                className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
+                className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]"
               >
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/70 px-5 py-4">
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface-subtle)] px-5 py-3.5">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] text-[var(--accent)]">
                       <GitBranch className="h-4 w-4" />
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-sm font-bold text-slate-900">
+                      <div className="flex items-center gap-2.5">
+                        <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
                           {pipeline.pipelineName}
                         </h2>
                         {pipeline.isDefault && (
-                          <StatusBadge status="Default" tone="indigo" />
+                          <StatusDot status="Default" tone="qualified" />
                         )}
                       </div>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-[12px] text-[var(--text-secondary)] tabular-nums">
                         {activeStages.length} configured stages
                       </p>
                     </div>
                   </div>
 
                   {canConfigurePipelines && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={<Plus className="h-3.5 w-3.5" />}
                       onClick={() =>
                         setStageModal({
                           pipelineId: pipeline.id,
@@ -299,141 +463,23 @@ export default function PipelinesConfigurationPage() {
                           nextOrder: activeStages.length + 1,
                         })
                       }
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
                     >
-                      <Plus className="h-3.5 w-3.5" />
                       Add Stage
-                    </button>
+                    </Button>
                   )}
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-                    <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                      <tr>
-                        <th className="px-4 py-3">Order</th>
-                        <th className="px-4 py-3">Stage Name</th>
-                        <th className="px-4 py-3">Category</th>
-                        <th className="px-4 py-3">Win Probability</th>
-                        <th className="px-4 py-3">Active Deals</th>
-                        <th className="px-4 py-3">Open Value</th>
-                        {canConfigurePipelines && (
-                          <th className="px-4 py-3 text-right">Actions</th>
-                        )}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {activeStages.map((stage, idx) => {
-                        const metrics = stageDealMetrics.get(stage.id) ?? {
-                          count: 0,
-                          openValue: 0,
-                        };
-                        const hasActiveDeals = metrics.count > 0;
-
-                        return (
-                          <tr key={stage.id} className="hover:bg-slate-50/70">
-                            <td className="px-4 py-3 font-mono text-slate-500">
-                              #{idx + 1}
-                            </td>
-                            <td className="px-4 py-3 font-semibold text-slate-900">
-                              {stage.stageName}
-                            </td>
-                            <td className="px-4 py-3">
-                              <StatusBadge status={stage.stageCategory} />
-                            </td>
-                            <td className="px-4 py-3 font-semibold text-slate-700">
-                              {stage.probability ?? 0}%
-                            </td>
-                            <td className="px-4 py-3 text-slate-700">
-                              {metrics.count}
-                            </td>
-                            <td className="px-4 py-3 font-semibold text-slate-900">
-                              {formatCurrency(
-                                metrics.openValue,
-                                workspace.currencyCode
-                              )}
-                            </td>
-
-                            {canConfigurePipelines && (
-                              <td className="px-4 py-3 text-right">
-                                <div className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    disabled={idx === 0}
-                                    onClick={() =>
-                                      handleReorderStage(
-                                        pipeline.id,
-                                        stage.id,
-                                        'up'
-                                      )
-                                    }
-                                    title="Move Up"
-                                    className="rounded p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30"
-                                  >
-                                    <ArrowUp className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={idx === activeStages.length - 1}
-                                    onClick={() =>
-                                      handleReorderStage(
-                                        pipeline.id,
-                                        stage.id,
-                                        'down'
-                                      )
-                                    }
-                                    title="Move Down"
-                                    className="rounded p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30"
-                                  >
-                                    <ArrowDown className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setStageModal({
-                                        pipelineId: pipeline.id,
-                                        stage,
-                                        nextOrder: stage.stageOrder,
-                                      })
-                                    }
-                                    title="Edit Stage"
-                                    className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-indigo-700"
-                                  >
-                                    <Edit3 className="h-3.5 w-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      handleArchiveStage(pipeline.id, stage)
-                                    }
-                                    title={
-                                      hasActiveDeals
-                                        ? 'Cannot archive stage with active deals'
-                                        : 'Archive Stage'
-                                    }
-                                    className={`rounded p-1.5 hover:bg-slate-100 ${
-                                      hasActiveDeals
-                                        ? 'cursor-not-allowed text-slate-300'
-                                        : 'text-amber-600 hover:text-amber-700'
-                                    }`}
-                                  >
-                                    <Archive className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              </td>
-                            )}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                <Table
+                  data={rows}
+                  columns={columns}
+                  rowKey={(s) => s.id}
+                  className="border-0 rounded-none"
+                />
               </div>
             );
           })}
       </div>
 
-      {/* Add / Edit Stage Modal */}
       {stageModal && (
         <PipelineStageModal
           isOpen={Boolean(stageModal)}

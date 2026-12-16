@@ -18,6 +18,7 @@ import {
 } from 'recharts';
 import { Company, Deal, Lead, Pipeline, TaskItem } from '@/types/crm';
 import { formatCurrency } from '@/lib/formatters';
+import { ChartSkeleton } from '@/components/ui';
 import {
   EmployeeLeaderboardRow,
   LeadSourcePoint,
@@ -37,14 +38,22 @@ interface ReportChartSectionProps {
 }
 
 const CHART_COLORS = [
-  '#4f46e5',
-  '#0ea5e9',
-  '#10b981',
-  '#f59e0b',
-  '#8b5cf6',
-  '#f43f5e',
-  '#64748b',
+  'var(--chart-1)',
+  'var(--chart-2)',
+  'var(--chart-3)',
+  'var(--chart-4)',
+  'var(--chart-5)',
+  'var(--status-lost)',
 ];
+
+const TOOLTIP_STYLE: React.CSSProperties = {
+  backgroundColor: 'var(--surface)',
+  border: '1px solid var(--border)',
+  borderRadius: 'var(--radius-md)',
+  boxShadow: 'var(--shadow-popover)',
+  color: 'var(--text-primary)',
+  fontSize: '12px',
+};
 
 const emptySubscribe = () => () => {};
 
@@ -208,11 +217,11 @@ export function ReportChartSection({
   }, [followUps]);
 
   const renderPlaceholder = () => (
-    <div className="h-64 w-full animate-pulse rounded-lg bg-slate-100" />
+    <ChartSkeleton heightClassName="h-56" className="border-0 p-0" />
   );
 
   const renderEmpty = (msg: string) => (
-    <div className="flex h-64 items-center justify-center text-xs text-slate-400">
+    <div className="flex h-64 items-center justify-center text-xs text-[var(--text-muted)]">
       {msg}
     </div>
   );
@@ -220,11 +229,11 @@ export function ReportChartSection({
   if (reportType === 'Leads') {
     return (
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="mb-1 text-sm font-semibold text-slate-900">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+          <h3 className="mb-1 text-sm font-semibold text-[var(--text-primary)]">
             Leads by Status
           </h3>
-          <p className="mb-3 text-xs text-slate-500">
+          <p className="mb-3 text-xs text-[var(--text-secondary)]">
             Distribution across pipeline stages
           </p>
           <div className="h-64 w-full min-w-0">
@@ -238,27 +247,23 @@ export function ReportChartSection({
                   data={leadStatusData}
                   margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis
                     dataKey="name"
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   />
                   <YAxis
                     allowDecimals={false}
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   />
                   <Tooltip
                     formatter={(v) => [`${v ?? 0} leads`, 'Count']}
-                    contentStyle={{
-                      borderRadius: '0.5rem',
-                      borderColor: '#e2e8f0',
-                      fontSize: '12px',
-                    }}
+                    contentStyle={TOOLTIP_STYLE}
                   />
                   <Bar
                     dataKey="value"
                     name="Leads"
-                    fill="#4f46e5"
+                    fill="var(--chart-1)"
                     radius={[6, 6, 0, 0]}
                   />
                 </BarChart>
@@ -267,11 +272,11 @@ export function ReportChartSection({
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="mb-1 text-sm font-semibold text-slate-900">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+          <h3 className="mb-1 text-sm font-semibold text-[var(--text-primary)]">
             Leads by Source
           </h3>
-          <p className="mb-3 text-xs text-slate-500">
+          <p className="mb-3 text-xs text-[var(--text-secondary)]">
             Lead acquisition channels
           </p>
           <div className="h-64 w-full min-w-0">
@@ -301,11 +306,7 @@ export function ReportChartSection({
                   </Pie>
                   <Tooltip
                     formatter={(v) => [`${v ?? 0} leads`, 'Count']}
-                    contentStyle={{
-                      borderRadius: '0.5rem',
-                      borderColor: '#e2e8f0',
-                      fontSize: '12px',
-                    }}
+                    contentStyle={TOOLTIP_STYLE}
                   />
                   <Legend wrapperStyle={{ fontSize: '11px' }} />
                 </PieChart>
@@ -319,11 +320,11 @@ export function ReportChartSection({
 
   if (reportType === 'Customers') {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="mb-1 text-sm font-semibold text-slate-900">
+      <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+        <h3 className="mb-1 text-sm font-semibold text-[var(--text-primary)]">
           Customer Revenue &amp; Open Pipeline
         </h3>
-        <p className="mb-3 text-xs text-slate-500">
+        <p className="mb-3 text-xs text-[var(--text-secondary)]">
           Top customers by deal value ({currencyCode})
         </p>
         <div className="h-64 w-full min-w-0">
@@ -337,13 +338,13 @@ export function ReportChartSection({
                 data={customerChartData}
                 margin={{ top: 8, right: 12, left: 4, bottom: 8 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis
                   dataKey="name"
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                 />
                 <YAxis
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   tickFormatter={(v: number) =>
                     formatCurrency(v, currencyCode, true)
                   }
@@ -353,23 +354,19 @@ export function ReportChartSection({
                     formatCurrency(Number(value ?? 0), currencyCode),
                     String(name ?? ''),
                   ]}
-                  contentStyle={{
-                    borderRadius: '0.5rem',
-                    borderColor: '#e2e8f0',
-                    fontSize: '12px',
-                  }}
+                  contentStyle={TOOLTIP_STYLE}
                 />
                 <Legend wrapperStyle={{ fontSize: '12px' }} />
                 <Bar
                   dataKey="wonRevenue"
                   name="Won Revenue"
-                  fill="#10b981"
+                  fill="var(--chart-5)"
                   radius={[6, 6, 0, 0]}
                 />
                 <Bar
                   dataKey="openValue"
                   name="Open Pipeline"
-                  fill="#4f46e5"
+                  fill="var(--chart-1)"
                   radius={[6, 6, 0, 0]}
                 />
               </BarChart>
@@ -383,11 +380,11 @@ export function ReportChartSection({
   if (reportType === 'Sales') {
     return (
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="mb-1 text-sm font-semibold text-slate-900">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+          <h3 className="mb-1 text-sm font-semibold text-[var(--text-primary)]">
             Deal Value by Stage
           </h3>
-          <p className="mb-3 text-xs text-slate-500">
+          <p className="mb-3 text-xs text-[var(--text-secondary)]">
             Active pipeline stages ({currencyCode})
           </p>
           <div className="h-64 w-full min-w-0">
@@ -401,13 +398,13 @@ export function ReportChartSection({
                   data={salesStageData}
                   margin={{ top: 8, right: 12, left: 4, bottom: 12 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis
                     dataKey="name"
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   />
                   <YAxis
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                     tickFormatter={(v: number) =>
                       formatCurrency(v, currencyCode, true)
                     }
@@ -417,16 +414,12 @@ export function ReportChartSection({
                       formatCurrency(Number(v ?? 0), currencyCode),
                       'Stage Value',
                     ]}
-                    contentStyle={{
-                      borderRadius: '0.5rem',
-                      borderColor: '#e2e8f0',
-                      fontSize: '12px',
-                    }}
+                    contentStyle={TOOLTIP_STYLE}
                   />
                   <Bar
                     dataKey="value"
                     name="Stage Value"
-                    fill="#4f46e5"
+                    fill="var(--chart-1)"
                     radius={[6, 6, 0, 0]}
                   />
                 </BarChart>
@@ -435,11 +428,11 @@ export function ReportChartSection({
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h3 className="mb-1 text-sm font-semibold text-slate-900">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+          <h3 className="mb-1 text-sm font-semibold text-[var(--text-primary)]">
             Revenue Trend
           </h3>
-          <p className="mb-3 text-xs text-slate-500">
+          <p className="mb-3 text-xs text-[var(--text-secondary)]">
             Open Pipeline, Won &amp; Loss Revenue ({currencyCode})
           </p>
           <div className="h-64 w-full min-w-0">
@@ -453,13 +446,13 @@ export function ReportChartSection({
                   data={salesTrendData}
                   margin={{ top: 8, right: 12, left: 4, bottom: 0 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis
                     dataKey="label"
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   />
                   <YAxis
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                     tickFormatter={(v: number) =>
                       formatCurrency(v, currencyCode, true)
                     }
@@ -469,35 +462,31 @@ export function ReportChartSection({
                       formatCurrency(Number(value ?? 0), currencyCode),
                       String(name ?? ''),
                     ]}
-                    contentStyle={{
-                      borderRadius: '0.5rem',
-                      borderColor: '#e2e8f0',
-                      fontSize: '12px',
-                    }}
+                    contentStyle={TOOLTIP_STYLE}
                   />
                   <Legend wrapperStyle={{ fontSize: '12px' }} />
                   <Area
                     type="monotone"
                     dataKey="openValue"
                     name="Open Pipeline"
-                    stroke="#4f46e5"
-                    fill="#e0e7ff"
+                    stroke="var(--chart-1)"
+                    fill="rgba(15, 118, 110, 0.14)"
                     strokeWidth={2}
                   />
                   <Area
                     type="monotone"
                     dataKey="wonValue"
                     name="Won Revenue"
-                    stroke="#10b981"
-                    fill="#d1fae5"
+                    stroke="var(--chart-5)"
+                    fill="rgba(47, 133, 90, 0.14)"
                     strokeWidth={2}
                   />
                   <Area
                     type="monotone"
                     dataKey="lostValue"
                     name="Loss Revenue"
-                    stroke="#ef4444"
-                    fill="#fee2e2"
+                    stroke="var(--status-lost)"
+                    fill="rgba(192, 57, 43, 0.14)"
                     strokeWidth={2}
                   />
                 </AreaChart>
@@ -511,11 +500,11 @@ export function ReportChartSection({
 
   if (reportType === 'EmployeePerformance') {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="mb-1 text-sm font-semibold text-slate-900">
+      <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+        <h3 className="mb-1 text-sm font-semibold text-[var(--text-primary)]">
           Employee Revenue &amp; Pipeline Comparison
         </h3>
-        <p className="mb-3 text-xs text-slate-500">
+        <p className="mb-3 text-xs text-[var(--text-secondary)]">
           Won Revenue vs Open Pipeline per employee ({currencyCode})
         </p>
         <div className="h-64 w-full min-w-0">
@@ -529,13 +518,13 @@ export function ReportChartSection({
                 data={employeeChartData}
                 margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis
                   dataKey="name"
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                 />
                 <YAxis
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   tickFormatter={(v: number) =>
                     formatCurrency(v, currencyCode, true)
                   }
@@ -545,23 +534,19 @@ export function ReportChartSection({
                     formatCurrency(Number(value ?? 0), currencyCode),
                     String(name ?? ''),
                   ]}
-                  contentStyle={{
-                    borderRadius: '0.5rem',
-                    borderColor: '#e2e8f0',
-                    fontSize: '12px',
-                  }}
+                  contentStyle={TOOLTIP_STYLE}
                 />
                 <Legend wrapperStyle={{ fontSize: '12px' }} />
                 <Bar
                   dataKey="wonRevenue"
                   name="Won Revenue"
-                  fill="#10b981"
+                  fill="var(--chart-5)"
                   radius={[6, 6, 0, 0]}
                 />
                 <Bar
                   dataKey="openPipeline"
                   name="Open Pipeline"
-                  fill="#4f46e5"
+                  fill="var(--chart-1)"
                   radius={[6, 6, 0, 0]}
                 />
               </BarChart>
@@ -574,11 +559,11 @@ export function ReportChartSection({
 
   if (reportType === 'LeadConversion') {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="mb-1 text-sm font-semibold text-slate-900">
+      <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+        <h3 className="mb-1 text-sm font-semibold text-[var(--text-primary)]">
           Lead Conversion by Source
         </h3>
-        <p className="mb-3 text-xs text-slate-500">
+        <p className="mb-3 text-xs text-[var(--text-secondary)]">
           Total leads vs converted leads across sources
         </p>
         <div className="h-64 w-full min-w-0">
@@ -592,33 +577,27 @@ export function ReportChartSection({
                 data={leadConversionRows}
                 margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis
                   dataKey="source"
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                 />
                 <YAxis
                   allowDecimals={false}
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                 />
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: '0.5rem',
-                    borderColor: '#e2e8f0',
-                    fontSize: '12px',
-                  }}
-                />
+                <Tooltip contentStyle={TOOLTIP_STYLE} />
                 <Legend wrapperStyle={{ fontSize: '12px' }} />
                 <Bar
                   dataKey="totalLeads"
                   name="Total Leads"
-                  fill="#4f46e5"
+                  fill="var(--chart-1)"
                   radius={[6, 6, 0, 0]}
                 />
                 <Bar
                   dataKey="convertedCount"
                   name="Converted"
-                  fill="#10b981"
+                  fill="var(--chart-5)"
                   radius={[6, 6, 0, 0]}
                 />
               </BarChart>
@@ -632,11 +611,11 @@ export function ReportChartSection({
   // FollowUps
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="mb-1 text-sm font-semibold text-slate-900">
+      <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+        <h3 className="mb-1 text-sm font-semibold text-[var(--text-primary)]">
           Follow-Ups &amp; Tasks by Status
         </h3>
-        <p className="mb-3 text-xs text-slate-500">
+        <p className="mb-3 text-xs text-[var(--text-secondary)]">
           Completion &amp; active breakdown
         </p>
         <div className="h-64 w-full min-w-0">
@@ -650,27 +629,23 @@ export function ReportChartSection({
                 data={followUpStatusData}
                 margin={{ top: 8, right: 12, left: 0, bottom: 4 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis
                   dataKey="name"
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                 />
                 <YAxis
                   allowDecimals={false}
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                 />
                 <Tooltip
                   formatter={(v) => [`${v ?? 0} tasks`, 'Count']}
-                  contentStyle={{
-                    borderRadius: '0.5rem',
-                    borderColor: '#e2e8f0',
-                    fontSize: '12px',
-                  }}
+                  contentStyle={TOOLTIP_STYLE}
                 />
                 <Bar
                   dataKey="value"
                   name="Tasks"
-                  fill="#0ea5e9"
+                  fill="var(--chart-2)"
                   radius={[6, 6, 0, 0]}
                 />
               </BarChart>
@@ -679,11 +654,11 @@ export function ReportChartSection({
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="mb-1 text-sm font-semibold text-slate-900">
+      <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+        <h3 className="mb-1 text-sm font-semibold text-[var(--text-primary)]">
           Follow-Ups by Priority
         </h3>
-        <p className="mb-3 text-xs text-slate-500">Priority distribution</p>
+        <p className="mb-3 text-xs text-[var(--text-secondary)]">Priority distribution</p>
         <div className="h-64 w-full min-w-0">
           {!isClient ? (
             renderPlaceholder()
@@ -711,11 +686,7 @@ export function ReportChartSection({
                 </Pie>
                 <Tooltip
                   formatter={(v) => [`${v ?? 0} tasks`, 'Count']}
-                  contentStyle={{
-                    borderRadius: '0.5rem',
-                    borderColor: '#e2e8f0',
-                    fontSize: '12px',
-                  }}
+                  contentStyle={TOOLTIP_STYLE}
                 />
                 <Legend wrapperStyle={{ fontSize: '11px' }} />
               </PieChart>

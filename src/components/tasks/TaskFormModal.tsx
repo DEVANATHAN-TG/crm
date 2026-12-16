@@ -9,6 +9,7 @@ import {
   selectCurrentPermissions,
   selectCurrentUser,
 } from '@/store/rbac';
+import { Button, Input, Select, Textarea } from '@/components/ui';
 
 interface TaskFormModalProps {
   isOpen: boolean;
@@ -189,165 +190,134 @@ export function TaskFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={isEditing ? 'Edit Task / Follow-Up' : 'Create Task / Follow-Up'}
+    >
+      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
               {isEditing ? 'Edit Task / Follow-Up' : 'Create Task / Follow-Up'}
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[var(--text-secondary)]">
               {workspace.companyName} · Timezone: {workspace.timeZone}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Close modal"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-6">
+        <form onSubmit={handleSubmit} className="space-y-4 p-5">
           {validationError && (
-            <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <div className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-3 py-2 text-xs text-[var(--status-lost)]">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{validationError}</span>
             </div>
           )}
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Task Title <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              value={taskTitle}
-              onChange={(e) => {
-                setTaskTitle(e.target.value);
-                if (validationError) setValidationError(null);
-              }}
-              placeholder="e.g., Proposal walkthrough call with Apex Retail"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-            />
-          </div>
+          <Input
+            label="Task Title"
+            required
+            value={taskTitle}
+            onChange={(e) => {
+              setTaskTitle(e.target.value);
+              if (validationError) setValidationError(null);
+            }}
+            placeholder="e.g., Proposal walkthrough call with Apex Retail"
+          />
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Type
-              </label>
-              <select
-                value={taskType}
-                onChange={(e) =>
-                  setTaskType(e.target.value as TaskItem['taskType'])
-                }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600"
-              >
-                <option value="FollowUp">Follow-Up</option>
-                <option value="Task">Task</option>
-              </select>
-            </div>
+            <Select
+              label="Type"
+              value={taskType}
+              onChange={(e) =>
+                setTaskType(e.target.value as TaskItem['taskType'])
+              }
+            >
+              <option value="FollowUp">Follow-Up</option>
+              <option value="Task">Task</option>
+            </Select>
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Priority
-              </label>
-              <select
-                value={priority}
-                onChange={(e) =>
-                  setPriority(e.target.value as TaskItem['priority'])
-                }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600"
-              >
-                <option value="Low">Low</option>
-                <option value="Normal">Normal</option>
-                <option value="High">High</option>
-                <option value="Urgent">Urgent</option>
-              </select>
-            </div>
+            <Select
+              label="Priority"
+              value={priority}
+              onChange={(e) =>
+                setPriority(e.target.value as TaskItem['priority'])
+              }
+            >
+              <option value="Low">Low</option>
+              <option value="Normal">Normal</option>
+              <option value="High">High</option>
+              <option value="Urgent">Urgent</option>
+            </Select>
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Status
-              </label>
-              <select
-                value={status}
-                onChange={(e) =>
-                  setStatus(e.target.value as TaskItem['status'])
-                }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600"
-              >
-                <option value="Pending">Pending</option>
-                <option value="In Progress">In Progress</option>
-                <option value="Completed">Completed</option>
-                <option value="Cancelled">Cancelled</option>
-              </select>
-            </div>
+            <Select
+              label="Status"
+              value={status}
+              onChange={(e) =>
+                setStatus(e.target.value as TaskItem['status'])
+              }
+            >
+              <option value="Pending">Pending</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Completed">Completed</option>
+              <option value="Cancelled">Cancelled</option>
+            </Select>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Due Date &amp; Time ({workspace.timeZone})
-              </label>
-              <input
-                type="datetime-local"
-                required
-                value={dueLocal}
-                onChange={(e) => {
-                  setDueLocal(e.target.value);
-                  if (validationError) setValidationError(null);
-                }}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600"
-              />
-            </div>
+            <Input
+              label={`Due Date & Time (${workspace.timeZone})`}
+              type="datetime-local"
+              required
+              value={dueLocal}
+              onChange={(e) => {
+                setDueLocal(e.target.value);
+                if (validationError) setValidationError(null);
+              }}
+            />
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Reminder Date &amp; Time{' '}
-                <span className="font-normal text-slate-400">(Optional)</span>
-              </label>
-              <input
-                type="datetime-local"
-                value={remindLocal}
-                onChange={(e) => {
-                  setRemindLocal(e.target.value);
-                  if (validationError) setValidationError(null);
-                }}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600"
-              />
-            </div>
+            <Input
+              label="Reminder Date & Time (Optional)"
+              type="datetime-local"
+              value={remindLocal}
+              onChange={(e) => {
+                setRemindLocal(e.target.value);
+                if (validationError) setValidationError(null);
+              }}
+            />
           </div>
 
           {canAssign && (
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Assigned Employee
-              </label>
-              <select
-                value={assignedEmployeeId}
-                onChange={(e) => setAssignedEmployeeId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600"
-              >
-                {assignableEmployees.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.fullName}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              label="Assigned Employee"
+              value={assignedEmployeeId}
+              onChange={(e) => setAssignedEmployeeId(e.target.value)}
+            >
+              {assignableEmployees.map((emp) => (
+                <option key={emp.id} value={emp.id}>
+                  {emp.fullName}
+                </option>
+              ))}
+            </Select>
           )}
 
           {/* Optional Linked Record */}
-          <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3.5">
-            <label className="mb-2 block text-xs font-semibold text-slate-700">
+          <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3.5">
+            <label className="mb-2 block text-[13px] font-medium text-[var(--text-primary)]">
               Linked CRM Record (Optional)
             </label>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <select
+              <Select
                 value={relatedEntityType}
                 onChange={(e) => {
                   setRelatedEntityType(
@@ -360,67 +330,51 @@ export function TaskFormModal({
                   );
                   setEntitySearch('');
                 }}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-indigo-600"
               >
                 <option value="None">Standalone (No Link)</option>
                 <option value="Lead">Lead</option>
                 <option value="Company">Company</option>
                 <option value="Contact">Contact</option>
                 <option value="Deal">Deal</option>
-              </select>
+              </Select>
 
               {relatedEntityType !== 'None' && (
                 <div className="space-y-1.5">
-                  <input
-                    type="text"
+                  <Input
                     value={entitySearch}
                     onChange={(e) => setEntitySearch(e.target.value)}
                     placeholder={`Filter ${relatedEntityType}...`}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-indigo-600"
                   />
-                  <select
+                  <Select
                     value={resolvedEntityId}
                     onChange={(e) => setRelatedEntityId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-indigo-600"
                   >
                     {entityOptions.map((opt) => (
                       <option key={opt.id} value={opt.id}>
                         {opt.label}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </div>
               )}
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Description / Notes
-            </label>
-            <textarea
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="Agenda, call notes, or follow-up checklist..."
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600"
-            />
-          </div>
+          <Textarea
+            label="Description / Notes"
+            rows={3}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Agenda, call notes, or follow-up checklist..."
+          />
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
+            <Button variant="secondary" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-            >
+            </Button>
+            <Button type="submit" variant="primary">
               {isEditing ? 'Save Changes' : 'Create Task'}
-            </button>
+            </Button>
           </div>
         </form>
       </div>

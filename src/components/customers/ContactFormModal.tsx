@@ -9,6 +9,7 @@ import {
   selectCurrentPermissions,
   selectCurrentUser,
 } from '@/store/rbac';
+import { Button, Input, Select } from '@/components/ui';
 
 interface ContactFormModalProps {
   isOpen: boolean;
@@ -87,147 +88,110 @@ export function ContactFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={isEditing ? 'Edit Contact' : 'Add Contact'}
+    >
+      <div className="w-full max-w-lg rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
               {isEditing ? 'Edit Contact' : 'Add Contact'}
             </h2>
-            <p className="text-xs text-slate-500">
-              {workspace.companyName} · Stakeholder directory
+            <p className="text-xs text-[var(--text-secondary)]">
+              {workspace.companyName} · Contact directory
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Close modal"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-6">
+        <form onSubmit={handleSubmit} className="space-y-4 p-5">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Full Name <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="e.g., Deepika Kulkarni"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Designation / Role
-              </label>
-              <input
-                type="text"
-                value={designation}
-                onChange={(e) => setDesignation(e.target.value)}
-                placeholder="e.g., VP Engineering"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Email <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@company.com"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Phone
-              </label>
-              <input
-                type="text"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="+91 98200 00000"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              />
-            </div>
+            <Input
+              label="Full Name"
+              required
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="e.g., Deepika Kulkarni"
+            />
+            <Input
+              label="Designation / Role"
+              value={designation}
+              onChange={(e) => setDesignation(e.target.value)}
+              placeholder="e.g., VP Engineering"
+            />
+            <Input
+              label="Email"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@company.com"
+            />
+            <Input
+              label="Phone"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+91 98200 00000"
+            />
           </div>
 
           {!fixedCompanyId && (
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Linked Company <span className="text-rose-500">*</span>
-              </label>
-              <select
-                required
-                value={companyId}
-                onChange={(e) => setCompanyId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              >
-                {activeCompanies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.companyName}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              label="Linked Company"
+              required
+              value={companyId}
+              onChange={(e) => setCompanyId(e.target.value)}
+            >
+              {activeCompanies.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.companyName}
+                </option>
+              ))}
+            </Select>
           )}
 
           {canAssign && (
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Assigned Owner
-              </label>
-              <select
-                value={assignedEmployeeId}
-                onChange={(e) => setAssignedEmployeeId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              >
-                <option value="">Unassigned</option>
-                {assignableEmployees.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.fullName}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              label="Assigned Owner"
+              value={assignedEmployeeId}
+              onChange={(e) => setAssignedEmployeeId(e.target.value)}
+            >
+              <option value="">Unassigned</option>
+              {assignableEmployees.map((emp) => (
+                <option key={emp.id} value={emp.id}>
+                  {emp.fullName}
+                </option>
+              ))}
+            </Select>
           )}
 
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] font-medium text-[var(--text-secondary)]">
             <input
               type="checkbox"
               checked={isPrimary}
               onChange={(e) => setIsPrimary(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-indigo-600"
+              className="h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--accent)]"
             />
             Set as Primary Contact for this Company
           </label>
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
+            <Button variant="secondary" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-            >
+            </Button>
+            <Button type="submit" variant="primary">
               {isEditing ? 'Save Contact' : 'Add Contact'}
-            </button>
+            </Button>
           </div>
         </form>
       </div>

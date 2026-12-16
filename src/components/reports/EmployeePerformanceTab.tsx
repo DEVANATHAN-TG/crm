@@ -123,18 +123,18 @@ export function EmployeePerformanceTab({
   return (
     <div className="space-y-6">
       {/* Won Revenue vs Open Pipeline BarChart */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
               Won Revenue vs. Open Pipeline by Employee
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[var(--text-secondary)]">
               Scoped comparison of closed-won revenue and active open pipeline (
               {currencyCode})
             </p>
           </div>
-          <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
+          <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)]">
             {leaderboard.length}{' '}
             {leaderboard.length === 1 ? 'employee' : 'employees'}
           </span>
@@ -142,9 +142,9 @@ export function EmployeePerformanceTab({
 
         <div className="h-72 w-full min-w-0">
           {!isClient ? (
-            <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />
+            <div className="h-full w-full animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-subtle)]" />
           ) : chartData.length === 0 ? (
-            <div className="flex h-full items-center justify-center text-xs text-slate-500">
+            <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
               No employee performance data for the current filters.
             </div>
           ) : (
@@ -153,17 +153,17 @@ export function EmployeePerformanceTab({
                 data={chartData}
                 margin={{ top: 8, right: 16, left: 4, bottom: 12 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis
                   dataKey="shortName"
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   interval={0}
                   angle={chartData.length > 6 ? -15 : 0}
                   textAnchor={chartData.length > 6 ? 'end' : 'middle'}
                   height={chartData.length > 6 ? 48 : 32}
                 />
                 <YAxis
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   tickFormatter={(v: number) =>
                     formatCurrency(v, currencyCode, true)
                   }
@@ -179,8 +179,11 @@ export function EmployeePerformanceTab({
                     payload?.[0]?.payload?.fullName ?? ''
                   }
                   contentStyle={{
-                    borderRadius: '0.5rem',
-                    borderColor: '#e2e8f0',
+                    backgroundColor: 'var(--surface)',
+                    border: '1px solid var(--border)',
+                    borderRadius: 'var(--radius-md)',
+                    boxShadow: 'var(--shadow-popover)',
+                    color: 'var(--text-primary)',
                     fontSize: '12px',
                   }}
                 />
@@ -193,13 +196,13 @@ export function EmployeePerformanceTab({
                 <Bar
                   dataKey="wonRevenue"
                   name="wonRevenue"
-                  fill="#10b981"
+                  fill="var(--chart-5)"
                   radius={[4, 4, 0, 0]}
                 />
                 <Bar
                   dataKey="openPipelineValue"
                   name="openPipelineValue"
-                  fill="#4f46e5"
+                  fill="var(--chart-1)"
                   radius={[4, 4, 0, 0]}
                 />
               </BarChart>
@@ -209,20 +212,20 @@ export function EmployeePerformanceTab({
       </div>
 
       {/* Employee Performance Leaderboard Table */}
-      <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 px-5 py-4">
-          <h2 className="text-sm font-semibold text-slate-900">
+      <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
+        <div className="border-b border-[var(--border)] px-5 py-4">
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
             Employee Performance Leaderboard
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-[var(--text-secondary)]">
             Lead conversion, pipeline ownership, win rate, task execution, and
             logged customer interactions
           </p>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-            <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+          <table className="min-w-full divide-y divide-[var(--border)] text-left text-xs">
+            <thead className="bg-[var(--surface-subtle)] text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               <tr>
                 <th className="px-4 py-3">Employee</th>
                 <th className="px-4 py-3 text-right">Assigned Leads</th>
@@ -234,12 +237,12 @@ export function EmployeePerformanceTab({
                 <th className="px-4 py-3 text-right">Interactions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
+            <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
               {paginatedLeaderboard.length === 0 ? (
                 <tr>
                   <td
                     colSpan={8}
-                    className="px-4 py-8 text-center text-xs text-slate-500"
+                    className="px-4 py-8 text-center text-xs text-[var(--text-muted)]"
                   >
                     No employees match the current scope and filters.
                   </td>
@@ -252,44 +255,44 @@ export function EmployeePerformanceTab({
 
                   const winBadgeClass =
                     row.winRatePct >= 50
-                      ? 'bg-emerald-50 text-emerald-700'
+                      ? 'bg-[var(--status-won)]/12 text-[var(--status-won)]'
                       : row.winRatePct >= 25
-                        ? 'bg-amber-50 text-amber-700'
-                        : 'bg-slate-100 text-slate-700';
+                        ? 'bg-[var(--status-proposal)]/12 text-[var(--status-proposal)]'
+                        : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)]';
 
                   return (
                     <tr
                       key={row.employeeId}
-                      className="transition-colors hover:bg-slate-50"
+                      className="transition-colors hover:bg-[var(--surface-subtle)]"
                     >
                       <td className="px-4 py-3">
-                        <div className="font-medium text-slate-900">
+                        <div className="font-medium text-[var(--text-primary)]">
                           {row.fullName}
                         </div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[11px] text-[var(--text-muted)]">
                           {row.designation} · {row.department}
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-right font-medium text-slate-700">
+                      <td className="px-4 py-3 text-right font-medium text-[var(--text-secondary)]">
                         {row.leadsHandled}
                       </td>
-                      <td className="px-4 py-3 text-right font-medium text-slate-700">
+                      <td className="px-4 py-3 text-right font-medium text-[var(--text-secondary)]">
                         {convertedLeads}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="font-medium text-slate-900">
+                        <div className="font-medium text-[var(--text-primary)]">
                           {formatCurrency(row.openPipelineValue, currencyCode)}
                         </div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[11px] text-[var(--text-muted)]">
                           {row.openDealsCount}{' '}
                           {row.openDealsCount === 1 ? 'deal' : 'deals'}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="font-semibold text-emerald-700">
+                        <div className="font-semibold text-[var(--status-won)]">
                           {formatCurrency(row.wonRevenue, currencyCode)}
                         </div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[11px] text-[var(--text-muted)]">
                           {row.wonDealsCount} won
                         </div>
                       </td>
@@ -301,21 +304,21 @@ export function EmployeePerformanceTab({
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <span className="font-medium text-emerald-700">
+                        <span className="font-medium text-[var(--status-won)]">
                           {row.tasksCompleted}
                         </span>
-                        <span className="mx-1 text-slate-400">/</span>
+                        <span className="mx-1 text-[var(--text-muted)]">/</span>
                         <span
                           className={
                             row.tasksOverdue > 0
-                              ? 'font-semibold text-rose-600'
-                              : 'text-slate-500'
+                              ? 'font-semibold text-[var(--status-lost)]'
+                              : 'text-[var(--text-secondary)]'
                           }
                         >
                           {row.tasksOverdue}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right font-medium text-slate-700">
+                      <td className="px-4 py-3 text-right font-medium text-[var(--text-secondary)]">
                         {row.interactionsLogged}
                       </td>
                     </tr>
@@ -324,7 +327,7 @@ export function EmployeePerformanceTab({
               )}
             </tbody>
             {leaderboard.length > 0 && (
-              <tfoot className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-900">
+              <tfoot className="border-t border-[var(--border)] bg-[var(--surface-subtle)] font-semibold text-[var(--text-primary)]">
                 <tr>
                   <td className="px-4 py-3">Total ({leaderboard.length})</td>
                   <td className="px-4 py-3 text-right">
@@ -336,22 +339,22 @@ export function EmployeePerformanceTab({
                   <td className="px-4 py-3 text-right">
                     {formatCurrency(totals.openPipelineValue, currencyCode)}
                   </td>
-                  <td className="px-4 py-3 text-right text-emerald-700">
+                  <td className="px-4 py-3 text-right text-[var(--status-won)]">
                     {formatCurrency(totals.wonRevenue, currencyCode)}
                   </td>
                   <td className="px-4 py-3 text-right">
                     {overallWinRate.toFixed(1)}%
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <span className="text-emerald-700">
+                    <span className="text-[var(--status-won)]">
                       {totals.tasksCompleted}
                     </span>
-                    <span className="mx-1 text-slate-400">/</span>
+                    <span className="mx-1 text-[var(--text-muted)]">/</span>
                     <span
                       className={
                         totals.tasksOverdue > 0
-                          ? 'text-rose-600'
-                          : 'text-slate-600'
+                          ? 'text-[var(--status-lost)]'
+                          : 'text-[var(--text-secondary)]'
                       }
                     >
                       {totals.tasksOverdue}

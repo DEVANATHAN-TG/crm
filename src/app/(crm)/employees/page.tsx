@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Archive,
-  CheckCircle2,
   Edit3,
-  Eye,
+  ExternalLink,
+  Filter,
   GitBranch,
   LayoutList,
   MailCheck,
@@ -16,13 +17,14 @@ import {
   ShieldOff,
   UserCheck,
   UserCog,
-  UserPlus,
   X,
 } from 'lucide-react';
 import { AuthAccount, Employee } from '@/types/crm';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
+  buildEmptyZeroInheritancePermissions,
   canAccessRecord,
+  getDirectReportIds,
   hasAction,
   hasAuthority,
   isActivationExpired,
@@ -36,19 +38,38 @@ import {
   updateReportingManager,
 } from '@/store/slices/employeeSlice';
 import { appendAuditLog } from '@/store/slices/crmSlice';
-import { formatRelativeTime } from '@/lib/formatters';
-import { StatusBadge } from '@/components/shared/StatusBadge';
+import { formatDateTime, formatRelativeTime } from '@/lib/formatters';
+import { PageHeader } from '@/components/layout/PageHeader';
+import {
+  Button,
+  Drawer,
+  Input,
+  PopoverMenu,
+  PopoverMenuItem,
+  RowActionsMenu,
+  Select,
+  StatusDot,
+  Table,
+  TableColumn,
+  useToast,
+} from '@/components/ui';
+import { EmptyState } from '@/components/shared/EmptyState';
 import { ArchiveConfirmModal } from '@/components/shared/ArchiveConfirmModal';
 import { Pagination } from '@/components/shared/Pagination';
 import { InviteEmployeeModal } from '@/components/employees/InviteEmployeeModal';
-import { EmployeeDetailsModal } from '@/components/employees/EmployeeDetailsModal';
 import { OrgHierarchyTree } from '@/components/employees/OrgHierarchyTree';
+import { ALL_MODULES } from '@/components/employees/employeeHelpers';
 
 type AuthStatusFilter = 'All' | 'Active' | 'Pending' | 'Deactivated';
 type ViewMode = 'table' | 'tree';
 
-export default function EmployeesDirectoryPage() {
+function EmployeesDirectoryContent() {
   const dispatch = useAppDispatch();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const { toast } = useToast();
+
   const workspace = useAppSelector((s) => s.workspace.workspace);
   const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
@@ -56,6 +77,9 @@ export default function EmployeesDirectoryPage() {
   const authAccounts = useAppSelector((s) => s.employees.authAccounts);
   const reportingHierarchy = useAppSelector(
     (s) => s.employees.reportingHierarchy
+  );
+  const userPermissionsMap = useAppSelector(
+    (s) => s.permissions.userPermissionsMap
   );
 
   const [now, setNow] = useState<number | null>(null);
@@ -90,14 +114,24 @@ export default function EmployeesDirectoryPage() {
   const [pageSize, setPageSize] = useState(10);
 
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
-  const [detailsTarget, setDetailsTarget] = useState<Employee | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<Employee | null>(null);
   const [reassignTarget, setReassignTarget] = useState<Employee | null>(null);
   const [selectedSupervisorId, setSelectedSupervisorId] = useState<string>('');
-  const [actionBanner, setActionBanner] = useState<{
-    tone: 'success' | 'error';
-    message: string;
-  } | null>(null);
+
+  const drawerEmployeeId = searchParams.get('employee');
+
+  const openDrawer = (empId: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('employee', empId);
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  };
+
+  const closeDrawer = () => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('employee');
+    const qs = params.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  };
 
   const authByEmployeeId = useMemo(() => {
     const map = new Map<string, AuthAccount>();
@@ -129,22 +163,13 @@ export default function EmployeesDirectoryPage() {
     );
   }, [employees, permissions, currentUser.id, reportingHierarchy]);
 
-  const summaryMetrics = useMemo(() => {
-    const activeNonArchived = scopedEmployees.filter((e) => !e.isArchived);
-    let activeCount = 0;
-    let pendingCount = 0;
-    let deactivatedCount = 0;
-
-    for (const emp of activeNonArchived) {
-      const auth = authByEmployeeId.get(emp.id);
-      const status = auth?.status ?? emp.accountStatus;
-      if (status === 'Active') activeCount += 1;
-      else if (status === 'Pending') pendingCount += 1;
-      else if (status === 'Deactivated') deactivatedCount += 1;
-    }
-
-    return { activeCount, pendingCount, deactivatedCount };
-  }, [scopedEmployees, authByEmployeeId]);
+  const drawerEmployee = useMemo(
+    () =>
+      drawerEmployeeId
+        ? scopedEmployees.find((e) => e.id === drawerEmployeeId) ?? null
+        : null,
+    [scopedEmployees, drawerEmployeeId]
+  );
 
   const filteredEmployees = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -191,9 +216,10 @@ export default function EmployeesDirectoryPage() {
     action: 'Activate' | 'Deactivate' | 'ResendInvite'
   ) => {
     if (action === 'Deactivate' && emp.id === workspace.ownerEmployeeId) {
-      setActionBanner({
-        tone: 'error',
-        message: 'Workspace Owner cannot be deactivated.',
+      toast({
+        title: 'Action not allowed',
+        description: 'Workspace Owner cannot be deactivated.',
+        variant: 'error',
       });
       return;
     }
@@ -223,11 +249,11 @@ export default function EmployeesDirectoryPage() {
     );
 
     const labelMap = {
-      Activate: `Reactivated auth account for ${emp.fullName}.`,
-      Deactivate: `Deactivated auth account for ${emp.fullName}.`,
-      ResendInvite: `Resent 48h activation invite to ${emp.email}.`,
+      Activate: `Reactivated ${emp.fullName}`,
+      Deactivate: `Deactivated ${emp.fullName}`,
+      ResendInvite: `Resent activation invite to ${emp.email}`,
     };
-    setActionBanner({ tone: 'success', message: labelMap[action] });
+    toast({ title: labelMap[action], variant: 'success' });
   };
 
   const openReassignModal = (emp: Employee) => {
@@ -244,9 +270,11 @@ export default function EmployeesDirectoryPage() {
       newSup &&
       wouldCreateHierarchyCycle(reassignTarget.id, newSup, reportingHierarchy)
     ) {
-      setActionBanner({
-        tone: 'error',
-        message: 'Cannot assign this manager because it would create a cycle.',
+      toast({
+        title: 'Cycle detected',
+        description:
+          'Cannot assign this manager because it would create a reporting cycle.',
+        variant: 'error',
       });
       return;
     }
@@ -277,56 +305,329 @@ export default function EmployeesDirectoryPage() {
       })
     );
 
-    setActionBanner({
-      tone: 'success',
-      message: `Updated reporting manager for ${reassignTarget.fullName} to ${mgrName}.`,
+    toast({
+      title: 'Reporting manager updated',
+      description: `${reassignTarget.fullName} now reports to ${mgrName}.`,
+      variant: 'success',
     });
     setReassignTarget(null);
   };
 
   const handleArchiveConfirm = () => {
     if (!archiveTarget) return;
-    if (archiveTarget.id === workspace.ownerEmployeeId) {
-      setActionBanner({
-        tone: 'error',
-        message: 'Workspace Owner cannot be archived.',
+    const target = archiveTarget;
+
+    if (target.id === workspace.ownerEmployeeId) {
+      toast({
+        title: 'Action not allowed',
+        description: 'Workspace Owner cannot be archived.',
+        variant: 'error',
       });
       setArchiveTarget(null);
       return;
     }
 
-    dispatch(toggleArchiveEmployee(archiveTarget.id));
+    const wasArchived = Boolean(target.isArchived);
+    dispatch(toggleArchiveEmployee(target.id));
     dispatch(
       appendAuditLog({
         actorId: currentUser.id,
-        action: archiveTarget.isArchived
-          ? 'EMPLOYEE_RESTORED'
-          : 'EMPLOYEE_ARCHIVED',
+        action: wasArchived ? 'EMPLOYEE_RESTORED' : 'EMPLOYEE_ARCHIVED',
         targetCollection: 'employees',
-        targetId: archiveTarget.id,
-        previousValue: String(archiveTarget.isArchived),
-        newValue: String(!archiveTarget.isArchived),
+        targetId: target.id,
+        previousValue: String(wasArchived),
+        newValue: String(!wasArchived),
       })
     );
-    setActionBanner({
-      tone: 'success',
-      message: archiveTarget.isArchived
-        ? `Restored ${archiveTarget.fullName}.`
-        : `Archived ${archiveTarget.fullName}.`,
-    });
     setArchiveTarget(null);
+
+    toast({
+      title: wasArchived
+        ? `Restored ${target.fullName}`
+        : `Archived ${target.fullName}`,
+      variant: 'success',
+      actionLabel: 'Undo',
+      onAction: () => {
+        dispatch(toggleArchiveEmployee(target.id));
+        dispatch(
+          appendAuditLog({
+            actorId: currentUser.id,
+            action: wasArchived ? 'EMPLOYEE_ARCHIVED' : 'EMPLOYEE_RESTORED',
+            targetCollection: 'employees',
+            targetId: target.id,
+            previousValue: String(!wasArchived),
+            newValue: String(wasArchived),
+          })
+        );
+      },
+    });
   };
+
+  const filterMenuItems: PopoverMenuItem[] = [
+    { id: 'status:All', label: 'Status: All', selected: statusFilter === 'All' },
+    {
+      id: 'status:Active',
+      label: 'Status: Active',
+      statusDot: 'Active',
+      selected: statusFilter === 'Active',
+    },
+    {
+      id: 'status:Pending',
+      label: 'Status: Pending',
+      statusDot: 'Pending',
+      selected: statusFilter === 'Pending',
+    },
+    {
+      id: 'status:Deactivated',
+      label: 'Status: Deactivated',
+      statusDot: 'Deactivated',
+      selected: statusFilter === 'Deactivated',
+    },
+    {
+      id: 'archived:toggle',
+      label: showArchived ? 'Hide Archived' : 'Show Archived',
+      icon: <Archive className="h-3.5 w-3.5" />,
+      selected: showArchived,
+    },
+  ];
+
+  const handleFilterSelect = (item: PopoverMenuItem) => {
+    if (item.id.startsWith('status:')) {
+      setStatusFilter(item.id.replace('status:', '') as AuthStatusFilter);
+      setPage(1);
+    } else if (item.id === 'archived:toggle') {
+      setShowArchived((prev) => !prev);
+      setPage(1);
+    }
+  };
+
+  const activeFilterCount =
+    (statusFilter !== 'All' ? 1 : 0) + (showArchived ? 1 : 0);
+
+  const clearFilters = () => {
+    setSearchQuery('');
+    setStatusFilter('All');
+    setShowArchived(false);
+    setPage(1);
+  };
+
+  const getRowActions = (emp: Employee): PopoverMenuItem[] => {
+    const auth = authByEmployeeId.get(emp.id) ?? null;
+    const authStatus = auth?.status ?? emp.accountStatus;
+    const isWorkspaceOwner = emp.id === workspace.ownerEmployeeId;
+
+    const items: PopoverMenuItem[] = [
+      {
+        id: 'details',
+        label: 'View details',
+        icon: <ExternalLink className="h-3.5 w-3.5" />,
+      },
+    ];
+
+    if (canEditEmployees) {
+      items.push({
+        id: 'edit',
+        label: 'Edit & permissions',
+        icon: <Edit3 className="h-3.5 w-3.5" />,
+      });
+    }
+
+    if (canAssignManager) {
+      items.push({
+        id: 'manager',
+        label: 'Reassign manager',
+        icon: <UserCog className="h-3.5 w-3.5" />,
+      });
+    }
+
+    if (canManageAuth) {
+      if (authStatus === 'Active') {
+        items.push({
+          id: 'deactivate',
+          label: 'Deactivate account',
+          icon: <ShieldOff className="h-3.5 w-3.5" />,
+          disabled: isWorkspaceOwner,
+          danger: true,
+        });
+      } else if (authStatus === 'Deactivated') {
+        items.push({
+          id: 'activate',
+          label: 'Reactivate account',
+          icon: <UserCheck className="h-3.5 w-3.5" />,
+        });
+      } else if (authStatus === 'Pending') {
+        items.push({
+          id: 'resend',
+          label: 'Resend invite',
+          icon: <MailCheck className="h-3.5 w-3.5" />,
+        });
+      }
+    }
+
+    if (canArchiveEmployees) {
+      items.push({
+        id: 'archive',
+        label: emp.isArchived ? 'Restore employee' : 'Archive employee',
+        icon: emp.isArchived ? (
+          <RotateCcw className="h-3.5 w-3.5" />
+        ) : (
+          <Archive className="h-3.5 w-3.5" />
+        ),
+        disabled: isWorkspaceOwner,
+        danger: !emp.isArchived,
+      });
+    }
+
+    return items;
+  };
+
+  const handleRowAction = (emp: Employee, item: PopoverMenuItem) => {
+    switch (item.id) {
+      case 'details':
+        openDrawer(emp.id);
+        break;
+      case 'edit':
+        router.push(`/employees/${emp.id}`);
+        break;
+      case 'manager':
+        openReassignModal(emp);
+        break;
+      case 'deactivate':
+        handleAuthAction(emp, 'Deactivate');
+        break;
+      case 'activate':
+        handleAuthAction(emp, 'Activate');
+        break;
+      case 'resend':
+        handleAuthAction(emp, 'ResendInvite');
+        break;
+      case 'archive':
+        setArchiveTarget(emp);
+        break;
+    }
+  };
+
+  const columns: TableColumn<Employee>[] = [
+    {
+      key: 'employee',
+      header: 'Employee',
+      render: (emp) => {
+        const isWorkspaceOwner = emp.id === workspace.ownerEmployeeId;
+        return (
+          <div className="flex flex-col py-0.5">
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-[var(--text-primary)]">
+                {emp.fullName}
+              </span>
+              {isWorkspaceOwner && (
+                <span className="rounded bg-[var(--accent-tint)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                  Owner
+                </span>
+              )}
+              {emp.isArchived && (
+                <StatusDot status="Archived" tone="muted" />
+              )}
+            </div>
+            <span className="text-xs text-[var(--text-muted)]">
+              {emp.email}
+            </span>
+          </div>
+        );
+      },
+    },
+    {
+      key: 'designation',
+      header: 'Role / Dept',
+      hideOnMobile: true,
+      render: (emp) => (
+        <div className="flex flex-col">
+          <span className="text-[13px] text-[var(--text-primary)]">
+            {emp.designation || '—'}
+          </span>
+          {emp.department && (
+            <span className="text-[11px] text-[var(--text-muted)]">
+              {emp.department}
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'manager',
+      header: 'Reporting Manager',
+      hideOnMobile: true,
+      render: (emp) => {
+        const supervisor = emp.supervisorEmployeeId
+          ? employeeById.get(emp.supervisorEmployeeId)
+          : undefined;
+        return supervisor ? (
+          <span className="text-[13px] text-[var(--text-secondary)]">
+            {supervisor.fullName}
+          </span>
+        ) : (
+          <span className="text-xs text-[var(--text-muted)]">Top-Level</span>
+        );
+      },
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (emp) => {
+        const auth = authByEmployeeId.get(emp.id) ?? null;
+        const authStatus = auth?.status ?? emp.accountStatus;
+        const expired = isActivationExpired(auth, now);
+        return (
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusDot status={authStatus} />
+            {expired && (
+              <span className="text-[11px] font-medium text-[var(--status-lost)]">
+                Expired
+              </span>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'lastLogin',
+      header: 'Last Login',
+      hideOnMobile: true,
+      render: (emp) => {
+        const auth = authByEmployeeId.get(emp.id) ?? null;
+        return (
+          <span className="text-xs tabular-nums text-[var(--text-secondary)]">
+            {auth?.lastLoginAt
+              ? formatRelativeTime(auth.lastLoginAt, workspace.timeZone, now)
+              : 'Never'}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'actions',
+      header: '',
+      align: 'right',
+      width: '52px',
+      render: (emp) => (
+        <RowActionsMenu
+          items={getRowActions(emp)}
+          onSelect={(item) => handleRowAction(emp, item)}
+          ariaLabel={`Actions for ${emp.fullName}`}
+        />
+      ),
+    },
+  ];
 
   if (!canViewEmployees) {
     return (
-      <div className="mx-auto max-w-2xl rounded-xl border border-rose-200 bg-white p-8 text-center shadow-sm">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600">
-          <ShieldAlert className="h-6 w-6" />
+      <div className="mx-auto max-w-2xl rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+        <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface-subtle)] text-[var(--status-lost)]">
+          <ShieldAlert className="h-5 w-5" />
         </div>
-        <h1 className="mt-4 text-lg font-semibold text-slate-900">
+        <h1 className="mt-4 text-base font-semibold text-[var(--text-primary)]">
           Access Restricted
         </h1>
-        <p className="mt-1.5 text-sm text-slate-600">
+        <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
           You do not have <strong>Employees: View</strong> permission to access
           the employee directory or reporting hierarchy.
         </p>
@@ -334,142 +635,147 @@ export default function EmployeesDirectoryPage() {
     );
   }
 
-  return (
-    <div className="space-y-5">
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">
-            Employees &amp; Org Hierarchy
-          </h1>
-          <p className="mt-0.5 text-sm text-slate-500">
-            {summaryMetrics.activeCount} active · {summaryMetrics.pendingCount}{' '}
-            pending · {summaryMetrics.deactivatedCount} deactivated ·
-            Zero-inheritance permissions
-          </p>
-        </div>
+  const drawerAuth = drawerEmployee
+    ? authByEmployeeId.get(drawerEmployee.id) ?? null
+    : null;
+  const drawerStatus = drawerEmployee
+    ? drawerAuth?.status ?? drawerEmployee.accountStatus
+    : 'Active';
+  const drawerExpired = drawerEmployee
+    ? isActivationExpired(drawerAuth, now)
+    : false;
+  const drawerSupervisor = drawerEmployee?.supervisorEmployeeId
+    ? employeeById.get(drawerEmployee.supervisorEmployeeId) ?? null
+    : null;
+  const drawerDirectReportsCount = drawerEmployee
+    ? getDirectReportIds(drawerEmployee.id, reportingHierarchy, employees).length
+    : 0;
+  const drawerPerms = drawerEmployee
+    ? userPermissionsMap[drawerEmployee.id] ??
+      buildEmptyZeroInheritancePermissions(drawerEmployee.id)
+    : null;
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Dual View Switcher */}
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+  return (
+    <div className="space-y-4">
+      <PageHeader
+        title="Employees"
+        subtitle="Manage team members, access status, and reporting lines."
+        actionLabel={canCreateEmployees ? '+ Invite Employee' : undefined}
+        onAction={
+          canCreateEmployees ? () => setInviteModalOpen(true) : undefined
+        }
+        secondarySlot={
+          <div className="inline-flex rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5">
             <button
               type="button"
               onClick={() => setViewMode('table')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                 viewMode === 'table'
-                  ? 'bg-white text-indigo-700 shadow-xs ring-1 ring-slate-200'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <LayoutList className="h-3.5 w-3.5" />
-              Directory Table
+              Directory
             </button>
             <button
               type="button"
               onClick={() => setViewMode('tree')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                 viewMode === 'tree'
-                  ? 'bg-white text-indigo-700 shadow-xs ring-1 ring-slate-200'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <GitBranch className="h-3.5 w-3.5" />
-              Reporting Hierarchy
+              Hierarchy
             </button>
           </div>
+        }
+      />
 
-          {canCreateEmployees && (
-            <button
-              type="button"
-              onClick={() => setInviteModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-indigo-700"
-            >
-              <UserPlus className="h-4 w-4" />
-              Invite Employee
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Action Feedback Banner */}
-      {actionBanner && (
-        <div
-          className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs font-medium ${
-            actionBanner.tone === 'success'
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-              : 'border-rose-200 bg-rose-50 text-rose-800'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {actionBanner.tone === 'success' ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-            ) : (
-              <ShieldAlert className="h-4 w-4 shrink-0" />
-            )}
-            <span>{actionBanner.message}</span>
+      {/* Search + Filter Bar */}
+      <div className="flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="min-w-[240px] flex-1">
+            <Input
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search by name, email, or designation..."
+              leftIcon={<Search className="h-4 w-4" />}
+            />
           </div>
-          <button
-            type="button"
-            onClick={() => setActionBanner(null)}
-            className="rounded p-0.5 hover:bg-black/5"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
 
-      {/* Filters Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="relative min-w-[240px] flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Search by name, email, or designation..."
-            className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
+          <PopoverMenu
+            align="right"
+            widthClassName="w-56"
+            items={filterMenuItems}
+            onSelect={handleFilterSelect}
+            ariaLabel="Filter employees"
+            trigger={
+              <Button
+                variant="secondary"
+                size="md"
+                icon={<Filter className="h-3.5 w-3.5" />}
+              >
+                Filter
+                {activeFilterCount > 0 && (
+                  <span className="ml-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-semibold text-[var(--accent-foreground)] tabular-nums">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </Button>
+            }
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
-            {(
-              ['All', 'Active', 'Pending', 'Deactivated'] as AuthStatusFilter[]
-            ).map((status) => (
-              <button
-                key={status}
-                type="button"
-                onClick={() => {
-                  setStatusFilter(status);
-                  setPage(1);
-                }}
-                className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
-                  statusFilter === status
-                    ? 'bg-white text-indigo-700 shadow-xs ring-1 ring-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {status}
-              </button>
-            ))}
+        {/* Removable filter chips */}
+        {(statusFilter !== 'All' || showArchived) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {statusFilter !== 'All' && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--text-primary)]">
+                Status: {statusFilter}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter('All');
+                    setPage(1);
+                  }}
+                  aria-label="Remove status filter"
+                  className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            )}
+            {showArchived && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--text-primary)]">
+                Archived: Included
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowArchived(false);
+                    setPage(1);
+                  }}
+                  aria-label="Remove archived filter"
+                  className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              Clear all
+            </button>
           </div>
-
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
-            <input
-              type="checkbox"
-              checked={showArchived}
-              onChange={(e) => {
-                setShowArchived(e.target.checked);
-                setPage(1);
-              }}
-              className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-            />
-            Show Archived
-          </label>
-        </div>
+        )}
       </div>
 
       {/* Main Content View */}
@@ -479,353 +785,351 @@ export default function EmployeesDirectoryPage() {
           authAccounts={authAccounts}
           reportingHierarchy={reportingHierarchy}
           now={now}
-          onViewDetails={(emp) => setDetailsTarget(emp)}
+          onViewDetails={(emp) => openDrawer(emp.id)}
           canEdit={canEditEmployees}
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-              <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-4 py-3">Employee</th>
-                  <th className="px-4 py-3">Designation (Metadata)</th>
-                  <th className="px-4 py-3">Reporting Manager</th>
-                  <th className="px-4 py-3">Auth Status</th>
-                  <th className="px-4 py-3">Last Login</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
-                {paginatedEmployees.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="px-4 py-12 text-center text-sm text-slate-500"
-                    >
-                      No employees match the current filters.
-                    </td>
-                  </tr>
-                ) : (
-                  paginatedEmployees.map((emp) => {
-                    const auth = authByEmployeeId.get(emp.id) ?? null;
-                    const authStatus = auth?.status ?? emp.accountStatus;
-                    const expired = isActivationExpired(auth, now);
-                    const supervisor = emp.supervisorEmployeeId
-                      ? employeeById.get(emp.supervisorEmployeeId)
-                      : undefined;
-                    const isWorkspaceOwner =
-                      emp.id === workspace.ownerEmployeeId;
-
-                    return (
-                      <tr
-                        key={emp.id}
-                        className={`transition-colors hover:bg-slate-50/70 ${
-                          emp.isArchived ? 'bg-slate-50/50 opacity-75' : ''
-                        }`}
-                      >
-                        <td className="px-4 py-3">
-                          <div className="flex flex-col">
-                            <div className="flex items-center gap-2">
-                              <Link
-                                href={`/employees/${emp.id}`}
-                                className="font-semibold text-slate-900 hover:text-indigo-600"
-                              >
-                                {emp.fullName}
-                              </Link>
-                              {isWorkspaceOwner && (
-                                <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
-                                  Owner
-                                </span>
-                              )}
-                              {emp.isArchived && (
-                                <StatusBadge status="Archived" />
-                              )}
-                            </div>
-                            <span className="text-xs text-slate-500">
-                              {emp.email}
-                            </span>
-                          </div>
-                        </td>
-
-                        <td className="px-4 py-3">
-                          <div className="text-xs text-slate-700">
-                            {emp.designation || '—'}
-                          </div>
-                          {emp.department && (
-                            <div className="text-[11px] text-slate-400">
-                              {emp.department}
-                            </div>
-                          )}
-                        </td>
-
-                        <td className="px-4 py-3 text-xs text-slate-700">
-                          {supervisor ? (
-                            <Link
-                              href={`/employees/${supervisor.id}`}
-                              className="font-medium text-slate-700 hover:text-indigo-600"
-                            >
-                              {supervisor.fullName}
-                            </Link>
-                          ) : (
-                            <span className="text-slate-400">Top-Level</span>
-                          )}
-                        </td>
-
-                        <td className="px-4 py-3">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <StatusBadge status={authStatus} />
-                            {expired && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 ring-1 ring-inset ring-rose-200">
-                                Expired
-                              </span>
-                            )}
-                          </div>
-                        </td>
-
-                        <td className="px-4 py-3 text-xs text-slate-600">
-                          {auth?.lastLoginAt
-                            ? formatRelativeTime(
-                                auth.lastLoginAt,
-                                workspace.timeZone,
-                                now
-                              )
-                            : 'Never'}
-                        </td>
-
-                        <td className="px-4 py-3">
-                          <div className="flex flex-wrap items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setDetailsTarget(emp)}
-                              title="View Employee Details & Permissions"
-                              className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50/70 px-2 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                              Details
-                            </button>
-
-                            {canEditEmployees && (
-                              <Link
-                                href={`/employees/${emp.id}`}
-                                title="Edit & Configure Employee"
-                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                              >
-                                <Edit3 className="h-3.5 w-3.5" />
-                                Edit
-                              </Link>
-                            )}
-
-                            {canAssignManager && (
-                              <button
-                                type="button"
-                                onClick={() => openReassignModal(emp)}
-                                title="Reassign Reporting Manager"
-                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                              >
-                                <UserCog className="h-3.5 w-3.5" />
-                                Manager
-                              </button>
-                            )}
-
-                            {canManageAuth && authStatus === 'Active' && (
-                              <button
-                                type="button"
-                                disabled={isWorkspaceOwner}
-                                onClick={() =>
-                                  handleAuthAction(emp, 'Deactivate')
-                                }
-                                title={
-                                  isWorkspaceOwner
-                                    ? 'Workspace owner cannot be deactivated'
-                                    : 'Deactivate Auth Account'
-                                }
-                                className="inline-flex items-center gap-1 rounded-md border border-rose-200 px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40"
-                              >
-                                <ShieldOff className="h-3.5 w-3.5" />
-                                Deactivate
-                              </button>
-                            )}
-
-                            {canManageAuth &&
-                              authStatus === 'Deactivated' && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleAuthAction(emp, 'Activate')
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-md border border-emerald-200 px-2 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
-                                >
-                                  <UserCheck className="h-3.5 w-3.5" />
-                                  Reactivate
-                                </button>
-                              )}
-
-                            {canManageAuth && authStatus === 'Pending' && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleAuthAction(emp, 'ResendInvite')
-                                }
-                                className="inline-flex items-center gap-1 rounded-md border border-amber-200 px-2 py-1 text-xs font-medium text-amber-800 hover:bg-amber-50"
-                              >
-                                <MailCheck className="h-3.5 w-3.5" />
-                                Resend Invite
-                              </button>
-                            )}
-
-                            {canArchiveEmployees && (
-                              <button
-                                type="button"
-                                disabled={isWorkspaceOwner}
-                                onClick={() => setArchiveTarget(emp)}
-                                title={
-                                  isWorkspaceOwner
-                                    ? 'Workspace owner cannot be archived'
-                                    : emp.isArchived
-                                      ? 'Restore Employee'
-                                      : 'Archive Employee'
-                                }
-                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-                              >
-                                {emp.isArchived ? (
-                                  <>
-                                    <RotateCcw className="h-3.5 w-3.5" />
-                                    Restore
-                                  </>
-                                ) : (
-                                  <>
-                                    <Archive className="h-3.5 w-3.5" />
-                                    Archive
-                                  </>
-                                )}
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-          <Pagination
-            page={safePage}
-            pageSize={pageSize}
-            totalItems={filteredEmployees.length}
-            onPageChange={setPage}
-            onPageSizeChange={(next) => {
-              setPageSize(next);
-              setPage(1);
-            }}
+        <div className="space-y-3">
+          <Table
+            data={paginatedEmployees}
+            columns={columns}
+            rowKey={(emp) => emp.id}
+            onRowClick={(emp) => openDrawer(emp.id)}
+            selectedRowId={drawerEmployeeId}
+            emptyState={
+              <EmptyState
+                title="No employees match"
+                description="Try adjusting your search or filter criteria."
+                actionLabel={
+                  searchQuery || activeFilterCount > 0
+                    ? 'Clear filters'
+                    : undefined
+                }
+                onAction={
+                  searchQuery || activeFilterCount > 0
+                    ? clearFilters
+                    : undefined
+                }
+              />
+            }
           />
+          {filteredEmployees.length > 0 && (
+            <Pagination
+              page={safePage}
+              pageSize={pageSize}
+              totalItems={filteredEmployees.length}
+              onPageChange={setPage}
+              onPageSizeChange={(next) => {
+                setPageSize(next);
+                setPage(1);
+              }}
+            />
+          )}
         </div>
       )}
+
+      {/* 480px Employee Detail Drawer synced with ?employee=<id> */}
+      <Drawer
+        open={Boolean(drawerEmployee)}
+        onClose={closeDrawer}
+        widthClassName="max-w-[480px]"
+        title={drawerEmployee?.fullName ?? 'Employee'}
+        subtitle={
+          drawerEmployee
+            ? `${drawerEmployee.designation || 'No designation'} · ${drawerEmployee.email}`
+            : undefined
+        }
+        headerActions={
+          drawerEmployee ? (
+            <Link href={`/employees/${drawerEmployee.id}`}>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<ExternalLink className="h-3.5 w-3.5" />}
+              >
+                Full Profile
+              </Button>
+            </Link>
+          ) : null
+        }
+        footer={
+          drawerEmployee ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {canAssignManager && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => openReassignModal(drawerEmployee)}
+                  >
+                    Reassign Manager
+                  </Button>
+                )}
+                {canManageAuth && drawerStatus === 'Active' && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={drawerEmployee.id === workspace.ownerEmployeeId}
+                    onClick={() =>
+                      handleAuthAction(drawerEmployee, 'Deactivate')
+                    }
+                  >
+                    Deactivate
+                  </Button>
+                )}
+                {canManageAuth && drawerStatus === 'Deactivated' && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => handleAuthAction(drawerEmployee, 'Activate')}
+                  >
+                    Reactivate
+                  </Button>
+                )}
+                {canManageAuth && drawerStatus === 'Pending' && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      handleAuthAction(drawerEmployee, 'ResendInvite')
+                    }
+                  >
+                    Resend Invite
+                  </Button>
+                )}
+              </div>
+              {canArchiveEmployees && (
+                <Button
+                  variant={drawerEmployee.isArchived ? 'secondary' : 'danger'}
+                  size="sm"
+                  disabled={drawerEmployee.id === workspace.ownerEmployeeId}
+                  onClick={() => setArchiveTarget(drawerEmployee)}
+                >
+                  {drawerEmployee.isArchived ? 'Restore' : 'Archive'}
+                </Button>
+              )}
+            </div>
+          ) : null
+        }
+      >
+        {drawerEmployee && drawerPerms && (
+          <div className="space-y-5">
+            {/* Status strip */}
+            <div className="flex flex-wrap items-center gap-2.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2.5">
+              <StatusDot status={drawerStatus} />
+              {drawerExpired && (
+                <span className="text-xs font-medium text-[var(--status-lost)]">
+                  · Invite Expired
+                </span>
+              )}
+              {drawerEmployee.isArchived && (
+                <StatusDot status="Archived" tone="muted" />
+              )}
+              {drawerEmployee.id === workspace.ownerEmployeeId && (
+                <span className="ml-auto rounded bg-[var(--accent-tint)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent)]">
+                  Workspace Owner
+                </span>
+              )}
+            </div>
+
+            {/* Profile Metadata */}
+            <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Profile
+              </h3>
+              <dl className="mt-3 space-y-2.5 text-[13px]">
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-secondary)]">Email</dt>
+                  <dd className="font-medium text-[var(--text-primary)]">
+                    {drawerEmployee.email}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-secondary)]">Phone</dt>
+                  <dd className="tabular-nums text-[var(--text-primary)]">
+                    {drawerEmployee.phone || '—'}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-secondary)]">Department</dt>
+                  <dd className="text-[var(--text-primary)]">
+                    {drawerEmployee.department || '—'}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-secondary)]">Designation</dt>
+                  <dd className="text-[var(--text-primary)]">
+                    {drawerEmployee.designation || '—'}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-secondary)]">Added</dt>
+                  <dd className="tabular-nums text-[var(--text-secondary)]">
+                    {formatDateTime(drawerEmployee.createdAt, workspace.timeZone)}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+
+            {/* Auth & Reporting */}
+            <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Access &amp; Reporting
+              </h3>
+              <dl className="mt-3 space-y-2.5 text-[13px]">
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-secondary)]">Last Login</dt>
+                  <dd className="tabular-nums text-[var(--text-primary)]">
+                    {drawerAuth?.lastLoginAt
+                      ? formatRelativeTime(
+                          drawerAuth.lastLoginAt,
+                          workspace.timeZone,
+                          now
+                        )
+                      : 'Never'}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-secondary)]">
+                    Reporting Manager
+                  </dt>
+                  <dd className="font-medium text-[var(--text-primary)]">
+                    {drawerSupervisor ? drawerSupervisor.fullName : 'Top-Level'}
+                  </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <dt className="text-[var(--text-secondary)]">Direct Reports</dt>
+                  <dd className="tabular-nums text-[var(--text-primary)]">
+                    {drawerDirectReportsCount}
+                  </dd>
+                </div>
+              </dl>
+            </section>
+
+            {/* Zero-Inheritance Permissions Summary */}
+            <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Module Permissions
+                </h3>
+                <Link
+                  href={`/employees/${drawerEmployee.id}`}
+                  className="text-xs font-medium text-[var(--accent)] hover:underline"
+                >
+                  Configure
+                </Link>
+              </div>
+              <div className="mt-3 space-y-2">
+                {ALL_MODULES.map((mod) => {
+                  const modPerm = drawerPerms.modulePermissions[mod];
+                  const actions = drawerPerms.isWorkspaceOwner
+                    ? ['All']
+                    : modPerm?.actions ?? [];
+                  const scopeLabel = drawerPerms.isWorkspaceOwner
+                    ? 'AllWorkspaceRecords'
+                    : modPerm?.scope ?? 'OwnRecords';
+                  return (
+                    <div
+                      key={mod}
+                      className="flex items-center justify-between gap-2 border-b border-[var(--border)]/60 pb-1.5 text-xs last:border-b-0 last:pb-0"
+                    >
+                      <span className="font-medium text-[var(--text-primary)]">
+                        {mod}
+                      </span>
+                      <span className="text-[var(--text-secondary)]">
+                        {actions.length > 0
+                          ? `${actions.join(', ')} (${scopeLabel})`
+                          : 'No access'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+        )}
+      </Drawer>
 
       {/* Invite Employee Modal */}
       <InviteEmployeeModal
         isOpen={inviteModalOpen}
         onClose={() => setInviteModalOpen(false)}
         onInvited={(emp) =>
-          setActionBanner({
-            tone: 'success',
-            message: `Invited ${emp.fullName} (${emp.email}) with Pending status and zero inherited permissions.`,
+          toast({
+            title: `Invited ${emp.fullName}`,
+            description:
+              'Account created with Pending status and zero inherited permissions.',
+            variant: 'success',
           })
         }
       />
 
-      {/* Employee Details Popup Modal */}
-      {detailsTarget && (
-        <EmployeeDetailsModal
-          isOpen={Boolean(detailsTarget)}
-          employee={detailsTarget}
-          onClose={() => setDetailsTarget(null)}
-        />
-      )}
-
       {/* Reassign Manager Modal */}
       {reassignTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700">
-                  <UserCog className="h-4 w-4" />
-                </div>
-                <div>
-                  <h2 className="text-base font-semibold text-slate-900">
-                    Reassign Reporting Manager
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    {reassignTarget.fullName}
-                  </p>
-                </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+            <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
+              <div>
+                <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                  Reassign Reporting Manager
+                </h2>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {reassignTarget.fullName}
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setReassignTarget(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                className="rounded-[var(--radius-sm)] p-1 text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <form onSubmit={handleReassignSubmit} className="space-y-4 p-5">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-700">
-                  New Reporting Manager
-                </label>
-                <select
-                  value={selectedSupervisorId}
-                  onChange={(e) => setSelectedSupervisorId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                >
-                  <option value="">No Reporting Manager (Top-Level)</option>
-                  {employees
-                    .filter((e) => !e.isArchived && e.id !== reassignTarget.id)
-                    .sort((a, b) => a.fullName.localeCompare(b.fullName))
-                    .map((candidate) => {
-                      const createsCycle = wouldCreateHierarchyCycle(
-                        reassignTarget.id,
-                        candidate.id,
-                        reportingHierarchy
-                      );
-                      return (
-                        <option
-                          key={candidate.id}
-                          value={candidate.id}
-                          disabled={createsCycle}
-                        >
-                          {candidate.fullName}
-                          {candidate.designation
-                            ? ` — ${candidate.designation}`
-                            : ''}
-                          {createsCycle ? ' (Would create cycle)' : ''}
-                        </option>
-                      );
-                    })}
-                </select>
-                <p className="mt-1.5 text-[11px] text-slate-500">
-                  Cycle protection prevents assigning a direct or indirect
-                  subordinate as a reporting manager.
-                </p>
-              </div>
+              <Select
+                label="New Reporting Manager"
+                value={selectedSupervisorId}
+                onChange={(e) => setSelectedSupervisorId(e.target.value)}
+                hint="Cycle protection prevents assigning a direct or indirect subordinate as a reporting manager."
+              >
+                <option value="">No Reporting Manager (Top-Level)</option>
+                {employees
+                  .filter((e) => !e.isArchived && e.id !== reassignTarget.id)
+                  .sort((a, b) => a.fullName.localeCompare(b.fullName))
+                  .map((candidate) => {
+                    const createsCycle = wouldCreateHierarchyCycle(
+                      reassignTarget.id,
+                      candidate.id,
+                      reportingHierarchy
+                    );
+                    return (
+                      <option
+                        key={candidate.id}
+                        value={candidate.id}
+                        disabled={createsCycle}
+                      >
+                        {candidate.fullName}
+                        {candidate.designation
+                          ? ` — ${candidate.designation}`
+                          : ''}
+                        {createsCycle ? ' (Would create cycle)' : ''}
+                      </option>
+                    );
+                  })}
+              </Select>
 
-              <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
-                <button
+              <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
+                <Button
                   type="button"
+                  variant="secondary"
                   onClick={() => setReassignTarget(null)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-                >
+                </Button>
+                <Button type="submit" variant="primary">
                   Save Manager
-                </button>
+                </Button>
               </div>
             </form>
           </div>
@@ -842,5 +1146,19 @@ export default function EmployeesDirectoryPage() {
         isCurrentlyArchived={Boolean(archiveTarget?.isArchived)}
       />
     </div>
+  );
+}
+
+export default function EmployeesDirectoryPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-6 text-sm text-[var(--text-secondary)]">
+          Loading employees...
+        </div>
+      }
+    >
+      <EmployeesDirectoryContent />
+    </Suspense>
   );
 }

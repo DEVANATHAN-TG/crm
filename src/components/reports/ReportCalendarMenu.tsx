@@ -192,22 +192,22 @@ export function ReportCalendarMenu({
         aria-label="Report date range"
         aria-expanded={isOpen}
         onClick={() => setIsOpen((prev) => !prev)}
-        className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-medium shadow-xs transition-colors focus:outline-none ${
+        className={`inline-flex items-center gap-2 rounded-[var(--radius-sm)] border px-2.5 py-1.5 text-xs font-medium transition-colors focus:outline-none cursor-pointer ${
           isOpen || dateRange !== 'all'
-            ? 'border-indigo-300 bg-indigo-50/60 text-indigo-700'
-            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+            ? 'border-[var(--accent)] bg-[var(--accent-tint)] text-[var(--accent)]'
+            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]'
         }`}
       >
-        <Calendar className="h-3.5 w-3.5 text-slate-400" />
+        <Calendar className="h-3.5 w-3.5 text-[var(--text-muted)]" />
         <span>{buttonLabel}</span>
-        <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+        <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 top-full z-30 mt-2 w-[320px] rounded-xl border border-slate-200 bg-white p-3 shadow-lg sm:w-[360px]">
+        <div className="absolute left-0 top-full z-30 mt-2 w-[320px] rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-[var(--shadow-popover)] sm:w-[360px]">
           {/* Quick Presets */}
           <div className="mb-3">
-            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
               Quick Range
             </p>
             <div className="flex flex-wrap gap-1.5">
@@ -220,8 +220,8 @@ export function ReportCalendarMenu({
                     onClick={() => handleSelectPreset(opt.value)}
                     className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                       active
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                        : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                     }`}
                   >
                     {opt.label}
@@ -231,8 +231,8 @@ export function ReportCalendarMenu({
             </div>
           </div>
 
-          <div className="border-t border-slate-100 pt-3">
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          <div className="border-t border-[var(--border)] pt-3">
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
               Calendar Date Selection
             </p>
 
@@ -242,11 +242,11 @@ export function ReportCalendarMenu({
                 type="button"
                 aria-label="Previous month"
                 onClick={handlePrevMonth}
-                className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-sm)] p-1 text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] sm:min-h-0 sm:min-w-0 cursor-pointer"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <span className="text-xs font-semibold text-slate-800">
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
                 {viewMonth
                   ? `${MONTH_NAMES[viewMonth.month]} ${viewMonth.year}`
                   : ''}
@@ -255,14 +255,14 @@ export function ReportCalendarMenu({
                 type="button"
                 aria-label="Next month"
                 onClick={handleNextMonth}
-                className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-sm)] p-1 text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] sm:min-h-0 sm:min-w-0 cursor-pointer"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
             </div>
 
             {/* Weekday Headers */}
-            <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-slate-400">
+            <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-[var(--text-muted)]">
               {WEEKDAY_LABELS.map((day) => (
                 <div key={day} className="py-1">
                   {day}
@@ -292,10 +292,10 @@ export function ReportCalendarMenu({
                     onClick={() => handleCalendarDayClick(cell.ymd)}
                     className={`h-7 rounded-md text-xs font-medium transition-colors ${
                       isStart || isEnd
-                        ? 'bg-indigo-600 text-white'
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                         : isInRange
-                          ? 'bg-indigo-100 text-indigo-800'
-                          : 'text-slate-700 hover:bg-slate-100'
+                          ? 'bg-[var(--accent-tint)] text-[var(--accent)]'
+                          : 'text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]'
                     }`}
                   >
                     {cell.day}
@@ -307,7 +307,7 @@ export function ReportCalendarMenu({
             {/* Direct From / To Inputs */}
             <div className="mt-3 grid grid-cols-2 gap-2">
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">
                   From
                 </label>
                 <input
@@ -317,11 +317,11 @@ export function ReportCalendarMenu({
                   onChange={(e) =>
                     handleDateInputChange('startDate', e.target.value)
                   }
-                  className="w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-700 outline-none focus:border-indigo-500 focus:bg-white"
+                  className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)] focus:bg-[var(--surface)]"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">
                   To
                 </label>
                 <input
@@ -331,19 +331,19 @@ export function ReportCalendarMenu({
                   onChange={(e) =>
                     handleDateInputChange('endDate', e.target.value)
                   }
-                  className="w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-700 outline-none focus:border-indigo-500 focus:bg-white"
+                  className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)] focus:bg-[var(--surface)]"
                 />
               </div>
             </div>
 
             <div className="mt-2.5 flex items-center justify-between">
-              <span className="text-[11px] text-slate-400">
+              <span className="text-[11px] text-[var(--text-muted)]">
                 Click 1 date for a day, 2 for range
               </span>
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
+                className="rounded-[var(--radius-sm)] bg-[var(--accent)] px-2.5 py-1 text-xs font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] cursor-pointer"
               >
                 Done
               </button>

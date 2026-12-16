@@ -31,24 +31,24 @@ const FUNNEL_STAGE_COLORS: Record<
   { bar: string; badge: string }
 > = {
   New: {
-    bar: 'bg-indigo-500',
-    badge: 'bg-indigo-50 text-indigo-700',
+    bar: 'bg-[var(--status-new)]',
+    badge: 'bg-[var(--status-new)]/10 text-[var(--status-new)]',
   },
   Contacted: {
-    bar: 'bg-sky-500',
-    badge: 'bg-sky-50 text-sky-700',
+    bar: 'bg-[var(--status-new)]',
+    badge: 'bg-[var(--status-new)]/12 text-[var(--status-new)]',
   },
   Qualified: {
-    bar: 'bg-violet-500',
-    badge: 'bg-violet-50 text-violet-700',
+    bar: 'bg-[var(--accent)]',
+    badge: 'bg-[var(--accent-tint)] text-[var(--accent)]',
   },
   Converted: {
-    bar: 'bg-emerald-500',
-    badge: 'bg-emerald-50 text-emerald-700',
+    bar: 'bg-[var(--status-won)]',
+    badge: 'bg-[var(--status-won)]/12 text-[var(--status-won)]',
   },
   Lost: {
-    bar: 'bg-rose-400',
-    badge: 'bg-rose-50 text-rose-700',
+    bar: 'bg-[var(--status-lost)]',
+    badge: 'bg-[var(--status-lost)]/12 text-[var(--status-lost)]',
   },
 };
 
@@ -91,13 +91,13 @@ export function LeadFunnelTab({
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Lead Progression Funnel */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-5">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5 lg:col-span-5">
           <div className="mb-4 flex items-start justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
                 Lead Progression Funnel
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[var(--text-secondary)]">
                 Stage counts, share of total, and progression across {totalLeadsInFunnel}{' '}
                 {totalLeadsInFunnel === 1 ? 'lead' : 'leads'}
               </p>
@@ -105,7 +105,7 @@ export function LeadFunnelTab({
           </div>
 
           {totalLeadsInFunnel === 0 ? (
-            <div className="flex h-72 items-center justify-center text-xs text-slate-500">
+            <div className="flex h-72 items-center justify-center text-xs text-[var(--text-muted)]">
               No lead data for the current filters.
             </div>
           ) : (
@@ -127,24 +127,24 @@ export function LeadFunnelTab({
                     <div className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2">
                         <span
-                          className={`inline-flex items-center rounded-md px-2 py-0.5 font-medium ${styles.badge}`}
+                          className={`inline-flex items-center rounded-[var(--radius-sm)] px-2 py-0.5 font-medium ${styles.badge}`}
                         >
                           {point.stage}
                         </span>
                         {stepRatio !== null && (
-                          <span className="text-[11px] text-slate-400">
+                          <span className="text-[11px] text-[var(--text-muted)]">
                             {stepRatio}% of {prevPoint?.stage}
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-2 font-medium text-slate-800">
+                      <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
                         <span>{point.count}</span>
-                        <span className="text-slate-400">
+                        <span className="text-[var(--text-muted)]">
                           ({point.pctOfTotal}%)
                         </span>
                       </div>
                     </div>
-                    <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100">
+                    <div className="h-3 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)]">
                       <div
                         className={`h-full rounded-full transition-all ${styles.bar}`}
                         style={{ width: `${barWidthPct}%` }}
@@ -158,21 +158,21 @@ export function LeadFunnelTab({
         </div>
 
         {/* Lead Source Attribution BarChart */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5 lg:col-span-7">
           <div className="mb-4">
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
               Lead Source Volume &amp; Conversion
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[var(--text-secondary)]">
               Total, qualified, and converted leads by acquisition channel
             </p>
           </div>
 
           <div className="h-72 w-full min-w-0">
             {!isClient ? (
-              <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />
+              <div className="h-full w-full animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-subtle)]" />
             ) : leadSources.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-xs text-slate-500">
+              <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
                 No lead source data for the current filters.
               </div>
             ) : (
@@ -181,10 +181,10 @@ export function LeadFunnelTab({
                   data={leadSources}
                   margin={{ top: 8, right: 12, left: 0, bottom: 16 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis
                     dataKey="source"
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                     interval={0}
                     angle={-12}
                     textAnchor="end"
@@ -192,12 +192,15 @@ export function LeadFunnelTab({
                   />
                   <YAxis
                     allowDecimals={false}
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   />
                   <Tooltip
                     contentStyle={{
-                      borderRadius: '0.5rem',
-                      borderColor: '#e2e8f0',
+                      backgroundColor: 'var(--surface)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius-md)',
+                      boxShadow: 'var(--shadow-popover)',
+                      color: 'var(--text-primary)',
                       fontSize: '12px',
                     }}
                   />
@@ -205,19 +208,19 @@ export function LeadFunnelTab({
                   <Bar
                     dataKey="totalLeads"
                     name="Total Leads"
-                    fill="#6366f1"
+                    fill="var(--chart-1)"
                     radius={[4, 4, 0, 0]}
                   />
                   <Bar
                     dataKey="qualifiedCount"
                     name="Qualified"
-                    fill="#0ea5e9"
+                    fill="var(--chart-2)"
                     radius={[4, 4, 0, 0]}
                   />
                   <Bar
                     dataKey="convertedCount"
                     name="Converted"
-                    fill="#10b981"
+                    fill="var(--chart-5)"
                     radius={[4, 4, 0, 0]}
                   />
                 </BarChart>
@@ -228,15 +231,15 @@ export function LeadFunnelTab({
       </div>
 
       {/* Lead Source Attribution Table */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 px-5 py-3.5">
-          <h3 className="text-sm font-semibold text-slate-900">
+      <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
+        <div className="border-b border-[var(--border)] px-5 py-3.5">
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">
             Lead Source Attribution
           </h3>
         </div>
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <table className="min-w-full divide-y divide-[var(--border)] text-sm">
+            <thead className="bg-[var(--surface-subtle)] text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               <tr>
                 <th className="px-5 py-3 text-left">Lead Source</th>
                 <th className="px-5 py-3 text-right">Total Leads</th>
@@ -246,35 +249,35 @@ export function LeadFunnelTab({
                 <th className="px-5 py-3 text-right">Won Revenue</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
+            <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
               {leadSources.length === 0 ? (
                 <tr>
                   <td
                     colSpan={6}
-                    className="px-5 py-8 text-center text-xs text-slate-500"
+                    className="px-5 py-8 text-center text-xs text-[var(--text-muted)]"
                   >
                     No lead sources match the current filters.
                   </td>
                 </tr>
               ) : (
                 leadSources.map((row) => (
-                  <tr key={row.source} className="hover:bg-slate-50">
-                    <td className="px-5 py-3 font-medium text-slate-900">
+                  <tr key={row.source} className="hover:bg-[var(--surface-subtle)]">
+                    <td className="px-5 py-3 font-medium text-[var(--text-primary)]">
                       {row.source}
                     </td>
-                    <td className="px-5 py-3 text-right text-slate-700">
+                    <td className="px-5 py-3 text-right text-[var(--text-secondary)]">
                       {row.totalLeads}
                     </td>
-                    <td className="px-5 py-3 text-right text-slate-700">
+                    <td className="px-5 py-3 text-right text-[var(--text-secondary)]">
                       {row.qualifiedCount}
                     </td>
-                    <td className="px-5 py-3 text-right font-medium text-emerald-700">
+                    <td className="px-5 py-3 text-right font-medium text-[var(--status-won)]">
                       {row.convertedCount}
                     </td>
-                    <td className="px-5 py-3 text-right text-slate-700">
+                    <td className="px-5 py-3 text-right text-[var(--text-secondary)]">
                       {row.conversionPct}%
                     </td>
-                    <td className="px-5 py-3 text-right font-medium text-slate-900">
+                    <td className="px-5 py-3 text-right font-medium text-[var(--text-primary)]">
                       {formatCurrency(row.wonRevenue, currencyCode)}
                     </td>
                   </tr>
@@ -282,12 +285,12 @@ export function LeadFunnelTab({
               )}
             </tbody>
             {leadSources.length > 0 && (
-              <tfoot className="border-t border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800">
+              <tfoot className="border-t border-[var(--border)] bg-[var(--surface-subtle)] text-xs font-semibold text-[var(--text-primary)]">
                 <tr>
                   <td className="px-5 py-3">Total</td>
                   <td className="px-5 py-3 text-right">{totalSourceLeads}</td>
                   <td className="px-5 py-3 text-right">{totalQualified}</td>
-                  <td className="px-5 py-3 text-right text-emerald-700">
+                  <td className="px-5 py-3 text-right text-[var(--status-won)]">
                     {totalConverted}
                   </td>
                   <td className="px-5 py-3 text-right">

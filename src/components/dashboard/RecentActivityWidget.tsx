@@ -85,22 +85,22 @@ export function RecentActivityWidget({
     .slice(0, 8);
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div className="border-b border-slate-100 px-5 py-4">
-        <h2 className="text-sm font-semibold text-slate-900">
+    <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
+      <div className="border-b border-[var(--border)] px-5 py-4">
+        <h2 className="text-sm font-semibold text-[var(--text-primary)]">
           Recent Activity Feed
         </h2>
-        <p className="text-xs text-slate-500">
-          Latest scoped customer interactions & append-only entity histories
+        <p className="text-xs text-[var(--text-secondary)]">
+          Latest scoped customer interactions &amp; append-only entity histories
         </p>
       </div>
 
       {feed.length === 0 ? (
-        <p className="px-5 py-8 text-center text-xs text-slate-500">
+        <p className="px-5 py-8 text-center text-xs text-[var(--text-secondary)]">
           No recent activity under the current scope and filters.
         </p>
       ) : (
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-[var(--border)]">
           {feed.map((entry) => {
             if (entry.kind === 'interaction') {
               const Icon = CHANNEL_ICON[entry.data.channel] ?? FileText;
@@ -109,22 +109,22 @@ export function RecentActivityWidget({
                   key={`int-${entry.id}`}
                   className="flex items-start gap-3 px-5 py-3.5"
                 >
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-tint)] text-[var(--accent)]">
                     <Icon className="h-4 w-4" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-semibold text-slate-900">
+                      <p className="text-xs font-semibold text-[var(--text-primary)]">
                         {entry.data.channel} ({entry.data.direction})
                       </p>
-                      <span className="shrink-0 text-[11px] text-slate-400">
+                      <span className="shrink-0 text-[11px] text-[var(--text-muted)]">
                         {formatRelativeTime(entry.timestamp, timeZone, now)}
                       </span>
                     </div>
-                    <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">
+                    <p className="mt-0.5 line-clamp-2 text-xs text-[var(--text-secondary)]">
                       {entry.data.summary}
                     </p>
-                    <p className="mt-1 text-[11px] text-slate-400">
+                    <p className="mt-1 text-[11px] text-[var(--text-muted)]">
                       {getEmployeeName(entry.performedBy)} · {entry.data.entityType}
                     </p>
                   </div>
@@ -137,22 +137,22 @@ export function RecentActivityWidget({
                 key={`hist-${entry.id}`}
                 className="flex items-start gap-3 px-5 py-3.5"
               >
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-md)] bg-[var(--surface-subtle)] text-[var(--text-secondary)]">
                   <History className="h-4 w-4" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs font-semibold text-slate-900">
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">
                       {entry.data.actionType}
                     </p>
-                    <span className="shrink-0 text-[11px] text-slate-400">
+                    <span className="shrink-0 text-[11px] text-[var(--text-muted)]">
                       {formatRelativeTime(entry.timestamp, timeZone, now)}
                     </span>
                   </div>
-                  <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">
+                  <p className="mt-0.5 line-clamp-2 text-xs text-[var(--text-secondary)]">
                     {entry.data.newValue ?? entry.data.previousValue ?? 'Updated'}
                   </p>
-                  <p className="mt-1 text-[11px] text-slate-400">
+                  <p className="mt-1 text-[11px] text-[var(--text-muted)]">
                     {getEmployeeName(entry.performedBy)} · {entry.data.entityType}{' '}
                     History
                   </p>

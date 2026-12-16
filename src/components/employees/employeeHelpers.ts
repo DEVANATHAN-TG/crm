@@ -20,22 +20,34 @@ export const ALL_MODULES: ModuleKey[] = [
   'Settings',
 ];
 
+export const ALL_PERMISSION_ACTIONS: ActionPermission[] = [
+  'View',
+  'Create',
+  'Edit',
+  'Delete',
+  'Assign',
+  'Export',
+  'Configure',
+  'Filter',
+  'Log',
+];
+
 export const MODULE_APPLICABLE_ACTIONS: Record<ModuleKey, ActionPermission[]> = {
-  Dashboard: ['View'],
-  Leads: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Export'],
-  Customers: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Export'],
-  Deals: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Export'],
-  Pipelines: ['View', 'Configure'],
-  Tasks: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Export'],
-  Employees: ['View', 'Create', 'Edit', 'Delete'],
-  Reports: ['View', 'Export'],
+  Dashboard: ['View', 'Filter'],
+  Leads: ['View', 'Create', 'Edit', 'Delete', 'Configure'],
+  Customers: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Configure'],
+  Deals: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Configure'],
+  Pipelines: ['View', 'Create', 'Edit', 'Delete', 'Configure'],
+  Tasks: ['View', 'Filter'],
+  Employees: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Configure'],
+  Reports: ['View', 'Export', 'Filter'],
   Notifications: ['View'],
-  Settings: ['View', 'Configure', 'Export'],
+  Settings: ['View', 'Log', 'Configure'],
 };
 
 /**
  * Strips any non-applicable actions from a UserPermissions object according to
- * `MODULE_APPLICABLE_ACTIONS`, and keeps `Notifications` scoped to `OwnRecords`.
+ * `MODULE_APPLICABLE_ACTIONS`.
  */
 export function sanitizeModulePermissions(
   perms: UserPermissions
@@ -48,8 +60,10 @@ export function sanitizeModulePermissions(
       };
       const allowed = MODULE_APPLICABLE_ACTIONS[mod];
       acc[mod] = {
-        actions: existing.actions.filter((a) => allowed.includes(a)),
-        scope: mod === 'Notifications' ? 'OwnRecords' : existing.scope,
+        actions: Array.from(
+          new Set(existing.actions.filter((a) => allowed.includes(a)))
+        ),
+        scope: existing.scope ?? 'OwnRecords',
       };
       return acc;
     },
@@ -136,21 +150,24 @@ export function buildEmptyZeroInheritancePermissions(
   };
 }
 
-export type ExplicitPermissionPresetKey = 'REVOKE_ALL';
+export function buildFullCustomPermissions(
+  employeeId: string
+): UserPermissions {
+  const modulePermissions = ALL_MODULES.reduce(
+    (acc, mod) => {
+      acc[mod] = {
+        actions: [...MODULE_APPLICABLE_ACTIONS[mod]],
+        scope: 'AllWorkspaceRecords',
+      };
+      return acc;
+    },
+    {} as Record<ModuleKey, ModulePermissionRule>
+  );
 
-export const EXPLICIT_PERMISSION_PRESETS: Record<
-  ExplicitPermissionPresetKey,
-  {
-    label: string;
-    description: string;
-    build: (employeeId: string) => UserPermissions;
-  }
-> = {
-  REVOKE_ALL: {
-    label: 'Revoke All',
-    description:
-      'Zero-inheritance baseline with all module actions and special authorities cleared.',
-    build: (employeeId: string): UserPermissions =>
-      buildEmptyZeroInheritancePermissions(employeeId),
-  },
-};
+  return {
+    employeeId,
+    isWorkspaceOwner: false,
+    modulePermissions,
+    specialAuthorities: [],
+  };
+}

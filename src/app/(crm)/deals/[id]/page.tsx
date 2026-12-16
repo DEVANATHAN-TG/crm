@@ -44,7 +44,7 @@ import {
   formatDateTime,
   isTaskOverdue,
 } from '@/lib/formatters';
-import { StatusBadge } from '@/components/shared/StatusBadge';
+import { Button, StatusDot } from '@/components/ui';
 import { PermissionGate } from '@/components/shared/PermissionGate';
 import { ActivityTimeline } from '@/components/shared/ActivityTimeline';
 import { InteractionModal } from '@/components/shared/InteractionModal';
@@ -222,21 +222,21 @@ function Deal360Content() {
 
   if (!canViewDeals || !deal || !isAuthorized) {
     return (
-      <div className="mx-auto mt-12 max-w-lg rounded-xl border border-rose-200 bg-white p-8 text-center shadow-sm">
-        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600">
+      <div className="mx-auto mt-12 max-w-lg rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--status-lost)]/10 text-[var(--status-lost)]">
           <ShieldAlert className="h-6 w-6" />
         </div>
-        <h1 className="text-lg font-bold text-slate-900">
+        <h1 className="text-[16px] font-semibold text-[var(--text-primary)]">
           {!deal ? 'Deal Not Found' : 'Access Restricted'}
         </h1>
-        <p className="mt-1.5 text-sm text-slate-600">
+        <p className="mt-1.5 text-[13px] text-[var(--text-secondary)]">
           {!deal
             ? `Deal "${dealId}" could not be found in ${workspace.companyName}.`
             : 'You do not have permission or record visibility scope to view this deal.'}
         </p>
         <Link
           href="/deals"
-          className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+          className="mt-5 inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Deals
@@ -357,12 +357,12 @@ function Deal360Content() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Header */}
-      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+      <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-6">
         <Link
           href="/deals"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+          className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--accent)] hover:underline"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Deals
@@ -371,28 +371,28 @@ function Deal360Content() {
         <div className="mt-3 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl font-bold text-slate-900">
+              <h1 className="text-[20px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
                 {deal.dealName}
               </h1>
-              <StatusBadge status={deal.closureStatus} />
-              {deal.isArchived && <StatusBadge status="Archived" />}
+              <StatusDot status={deal.closureStatus} />
+              {deal.isArchived && <StatusDot status="Archived" />}
             </div>
 
-            <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-slate-600">
-              <span className="text-sm font-bold text-slate-900">
+            <div className="mt-2 flex flex-wrap items-center gap-4 text-[13px] text-[var(--text-secondary)]">
+              <span className="font-semibold tabular-nums text-[var(--text-primary)]">
                 {formatCurrency(deal.dealValue, workspace.currencyCode)}
               </span>
-              <span>
+              <span className="tabular-nums">
                 Probability: <strong>{stageProbability}%</strong>
               </span>
-              <span className="inline-flex items-center gap-1">
-                <Calendar className="h-3.5 w-3.5 text-slate-400" />
+              <span className="inline-flex items-center gap-1 tabular-nums">
+                <Calendar className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                 Close: {formatDate(deal.expectedClosingDate, workspace.timeZone)}
               </span>
               {company && (
                 <Link
                   href={`/customers/${company.id}`}
-                  className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:underline"
+                  className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
                 >
                   <Building2 className="h-3.5 w-3.5" />
                   {company.companyName}
@@ -400,7 +400,7 @@ function Deal360Content() {
               )}
               {contact && (
                 <span className="inline-flex items-center gap-1">
-                  <User className="h-3.5 w-3.5 text-slate-400" />
+                  <User className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                   {contact.fullName}
                 </span>
               )}
@@ -409,33 +409,33 @@ function Deal360Content() {
 
           <div className="flex flex-wrap items-center gap-2">
             <PermissionGate module="Deals" action="Edit">
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="md"
+                icon={<Edit3 className="h-3.5 w-3.5" />}
                 onClick={() => setEditModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
-                <Edit3 className="h-3.5 w-3.5" />
                 Edit Deal
-              </button>
+              </Button>
 
               {!deal.isArchived && deal.closureStatus === 'Open' && (
                 <>
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    icon={<CheckCircle2 className="h-3.5 w-3.5 text-[var(--status-won)]" />}
                     onClick={() => setOutcomeModal('Won')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
                     Mark Won
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    variant="danger"
+                    size="md"
+                    icon={<XCircle className="h-3.5 w-3.5" />}
                     onClick={() => setOutcomeModal('Lost')}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700"
                   >
-                    <XCircle className="h-3.5 w-3.5" />
                     Mark Lost
-                  </button>
+                  </Button>
                 </>
               )}
             </PermissionGate>
@@ -443,14 +443,14 @@ function Deal360Content() {
         </div>
 
         {/* Interactive Pipeline Stage Progress Bar */}
-        <div className="mt-6 border-t border-slate-100 pt-4">
-          <div className="mb-2 flex items-center justify-between text-xs">
-            <span className="font-semibold uppercase tracking-wider text-slate-500">
+        <div className="mt-6 border-t border-[var(--border)] pt-4">
+          <div className="mb-2 flex items-center justify-between text-[12px]">
+            <span className="font-medium uppercase tracking-wider text-[var(--text-muted)]">
               {pipeline?.pipelineName ?? 'Pipeline'} Stage Progression
             </span>
-            <span className="text-slate-500">
+            <span className="text-[var(--text-secondary)]">
               Weighted Forecast:{' '}
-              <strong className="text-indigo-700">
+              <strong className="tabular-nums text-[var(--accent)]">
                 {formatCurrency(weightedForecast, workspace.currencyCode)}
               </strong>
             </span>
@@ -466,22 +466,22 @@ function Deal360Content() {
                   type="button"
                   disabled={disabled}
                   onClick={() => handleStageSelect(stg.id)}
-                  className={`rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
+                  className={`rounded-[var(--radius-sm)] border px-3 py-2 text-left text-[12px] transition-colors ${
                     isActive
                       ? stg.stageCategory === 'Won'
-                        ? 'border-emerald-600 bg-emerald-600 text-white'
+                        ? 'border-[var(--status-won)] bg-[var(--status-won)] text-white'
                         : stg.stageCategory === 'Lost'
-                        ? 'border-rose-600 bg-rose-600 text-white'
-                        : 'border-indigo-600 bg-indigo-600 text-white'
+                        ? 'border-[var(--status-lost)] bg-[var(--status-lost)] text-white'
+                        : 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]'
                       : disabled
-                      ? 'cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400'
-                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50'
+                      ? 'cursor-not-allowed border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-muted)]'
+                      : 'cursor-pointer border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-primary)] hover:border-[var(--accent)] hover:bg-[var(--accent-tint)]/50'
                   }`}
                 >
                   <p className="truncate font-semibold">{stg.stageName}</p>
                   <p
-                    className={`text-[10px] ${
-                      isActive ? 'text-white/80' : 'text-slate-400'
+                    className={`text-[11px] tabular-nums ${
+                      isActive ? 'text-white/80' : 'text-[var(--text-muted)]'
                     }`}
                   >
                     {stg.probability ?? 0}% probability
@@ -494,14 +494,14 @@ function Deal360Content() {
       </div>
 
       {/* 360° Tabs */}
-      <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">
+      <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border)]">
         <button
           type="button"
           onClick={() => setActiveTab('overview')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+          className={`relative inline-flex items-center gap-1.5 px-4 py-2.5 text-[13px] font-medium transition-colors cursor-pointer ${
             activeTab === 'overview'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              ? 'text-[var(--text-primary)] after:absolute after:inset-x-0 after:bottom-[-1px] after:h-[2px] after:bg-[var(--accent)]'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
           <Info className="h-3.5 w-3.5" />
@@ -511,10 +511,10 @@ function Deal360Content() {
         <button
           type="button"
           onClick={() => setActiveTab('tasks')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+          className={`relative inline-flex items-center gap-1.5 px-4 py-2.5 text-[13px] font-medium transition-colors cursor-pointer ${
             activeTab === 'tasks'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              ? 'text-[var(--text-primary)] after:absolute after:inset-x-0 after:bottom-[-1px] after:h-[2px] after:bg-[var(--accent)]'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
           <Clock className="h-3.5 w-3.5" />
@@ -524,10 +524,10 @@ function Deal360Content() {
         <button
           type="button"
           onClick={() => setActiveTab('activity')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+          className={`relative inline-flex items-center gap-1.5 px-4 py-2.5 text-[13px] font-medium transition-colors cursor-pointer ${
             activeTab === 'activity'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              ? 'text-[var(--text-primary)] after:absolute after:inset-x-0 after:bottom-[-1px] after:h-[2px] after:bg-[var(--accent)]'
+              : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
           }`}
         >
           <History className="h-3.5 w-3.5" />
@@ -539,53 +539,67 @@ function Deal360Content() {
       {activeTab === 'overview' && (
         <div className="space-y-4">
           {deal.closureStatus === 'Lost' && deal.lostReason && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 p-4">
-              <p className="text-xs font-bold uppercase tracking-wider text-rose-800">
+            <div className="rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/5 p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--status-lost)]">
                 Deal Closed Lost — Mandatory Lost Reason
               </p>
-              <p className="mt-1 text-sm text-rose-700">{deal.lostReason}</p>
+              <p className="mt-1 text-[13px] text-[var(--text-primary)]">
+                {deal.lostReason}
+              </p>
             </div>
           )}
 
-          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="text-sm font-semibold text-slate-900">
+          <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-6">
+            <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
               Deal Attributes
             </h2>
-            <dl className="mt-4 grid grid-cols-1 gap-4 text-xs sm:grid-cols-2 lg:grid-cols-3">
+            <dl className="mt-4 grid grid-cols-1 gap-4 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
               <div>
-                <dt className="text-slate-500">Service / Product</dt>
-                <dd className="mt-1 font-semibold text-slate-900">
+                <dt className="text-[12px] text-[var(--text-muted)]">
+                  Service / Product
+                </dt>
+                <dd className="mt-1 font-medium text-[var(--text-primary)]">
                   {deal.serviceProduct}
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-500">Deal Value</dt>
-                <dd className="mt-1 font-semibold text-slate-900">
+                <dt className="text-[12px] text-[var(--text-muted)]">
+                  Deal Value
+                </dt>
+                <dd className="mt-1 font-semibold tabular-nums text-[var(--text-primary)]">
                   {formatCurrency(deal.dealValue, workspace.currencyCode)}
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-500">Weighted Forecast</dt>
-                <dd className="mt-1 font-semibold text-indigo-700">
+                <dt className="text-[12px] text-[var(--text-muted)]">
+                  Weighted Forecast
+                </dt>
+                <dd className="mt-1 font-semibold tabular-nums text-[var(--accent)]">
                   {formatCurrency(weightedForecast, workspace.currencyCode)} (
                   {stageProbability}%)
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-500">Assigned Owner</dt>
-                <dd className="mt-1 font-semibold text-slate-900">
+                <dt className="text-[12px] text-[var(--text-muted)]">
+                  Assigned Owner
+                </dt>
+                <dd className="mt-1 font-medium text-[var(--text-primary)]">
                   {getEmployeeName(deal.assignedEmployeeId)}
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-500">Created At</dt>
-                <dd className="mt-1 font-medium text-slate-700">
+                <dt className="text-[12px] text-[var(--text-muted)]">
+                  Created At
+                </dt>
+                <dd className="mt-1 tabular-nums text-[var(--text-secondary)]">
                   {formatDateTime(deal.createdAt, workspace.timeZone)}
                 </dd>
               </div>
               <div>
-                <dt className="text-slate-500">Audit Trail Count</dt>
-                <dd className="mt-1 font-medium text-slate-700">
+                <dt className="text-[12px] text-[var(--text-muted)]">
+                  Audit Trail Count
+                </dt>
+                <dd className="mt-1 tabular-nums text-[var(--text-secondary)]">
                   {auditLogs.length} workspace audit logs
                 </dd>
               </div>
@@ -595,9 +609,9 @@ function Deal360Content() {
       )}
 
       {activeTab === 'tasks' && (
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
           {linkedTasks.length === 0 ? (
-            <p className="py-8 text-center text-xs text-slate-500">
+            <p className="py-8 text-center text-[13px] text-[var(--text-muted)]">
               No tasks linked to this deal.
             </p>
           ) : (
@@ -608,15 +622,15 @@ function Deal360Content() {
                 return (
                   <div
                     key={task.id}
-                    className="flex items-start gap-3 rounded-lg border border-slate-100 bg-slate-50/70 p-3.5"
+                    className="flex items-start gap-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3.5"
                   >
                     <button
                       type="button"
                       onClick={() => handleToggleTaskStatus(task.id)}
-                      className="mt-0.5 text-slate-400 hover:text-indigo-600"
+                      className="mt-0.5 text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
                     >
                       {done ? (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                        <CheckCircle2 className="h-4 w-4 text-[var(--status-won)]" />
                       ) : (
                         <Circle className="h-4 w-4" />
                       )}
@@ -624,23 +638,21 @@ function Deal360Content() {
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p
-                          className={`text-xs font-semibold ${
+                          className={`text-[13px] font-medium ${
                             done
-                              ? 'text-slate-400 line-through'
-                              : 'text-slate-900'
+                              ? 'text-[var(--text-muted)] line-through'
+                              : 'text-[var(--text-primary)]'
                           }`}
                         >
                           {task.taskTitle}
                         </p>
-                        <div className="flex items-center gap-1.5">
-                          {overdue && (
-                            <StatusBadge status="Overdue" tone="rose" />
-                          )}
-                          <StatusBadge status={task.priority} />
-                          <StatusBadge status={task.status} />
+                        <div className="flex items-center gap-3">
+                          {overdue && <StatusDot status="Overdue" />}
+                          <StatusDot status={task.priority} />
+                          <StatusDot status={task.status} />
                         </div>
                       </div>
-                      <p className="mt-1 text-[11px] text-slate-500">
+                      <p className="mt-1 text-[12px] text-[var(--text-secondary)]">
                         Due {formatDateTime(task.dueAt, workspace.timeZone)} ·{' '}
                         Assignee: {getEmployeeName(task.assignedEmployeeId)}
                       </p>
@@ -704,7 +716,13 @@ function Deal360Content() {
 
 export default function Deal360DetailPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-sm text-slate-500">Loading...</div>}>
+    <Suspense
+      fallback={
+        <div className="p-6 text-[13px] text-[var(--text-secondary)]">
+          Loading...
+        </div>
+      }
+    >
       <Deal360Content />
     </Suspense>
   );

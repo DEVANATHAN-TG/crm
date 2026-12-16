@@ -1,4 +1,5 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
+import type { ThemeMode } from '@/components/theme/types';
 
 export type DashboardKpiKey =
   | 'totalLeads'
@@ -33,16 +34,25 @@ export const DEFAULT_DASHBOARD_CONFIG: DashboardViewConfig = {
   sections: ['todayTasksTable', 'meetingsTable', 'dealsClosingTable'],
 };
 
+export interface SavedDashboardWidgetPreference {
+  id: string;
+  period?: '7d' | '30d' | '6m';
+}
+
 export interface UiState {
   sidebarCollapsed: boolean;
   mobileSidebarOpen: boolean;
   dashboardConfigs: Record<string, DashboardViewConfig>;
+  dashboardWidgets: Record<string, SavedDashboardWidgetPreference[]>;
+  themePreferences: Record<string, ThemeMode>;
 }
 
 const initialState: UiState = {
   sidebarCollapsed: false,
   mobileSidebarOpen: false,
   dashboardConfigs: {},
+  dashboardWidgets: {},
+  themePreferences: {},
 };
 
 const uiSlice = createSlice({
@@ -67,6 +77,24 @@ const uiSlice = createSlice({
     ) {
       state.dashboardConfigs[action.payload.employeeId] = action.payload.config;
     },
+    setEmployeeDashboardWidgets(
+      state,
+      action: PayloadAction<{
+        employeeId: string;
+        widgets: SavedDashboardWidgetPreference[];
+      }>
+    ) {
+      state.dashboardWidgets[action.payload.employeeId] = action.payload.widgets;
+    },
+    setEmployeeThemePreference(
+      state,
+      action: PayloadAction<{
+        employeeId: string;
+        mode: ThemeMode;
+      }>
+    ) {
+      state.themePreferences[action.payload.employeeId] = action.payload.mode;
+    },
   },
 });
 
@@ -75,6 +103,8 @@ export const {
   setSidebarCollapsed,
   setMobileSidebarOpen,
   setEmployeeDashboardConfig,
+  setEmployeeDashboardWidgets,
+  setEmployeeThemePreference,
 } = uiSlice.actions;
 
 export default uiSlice.reducer;

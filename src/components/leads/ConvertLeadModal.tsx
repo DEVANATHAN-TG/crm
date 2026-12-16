@@ -13,6 +13,7 @@ import {
 } from '@/types/crm';
 import { useAppSelector } from '@/store/hooks';
 import { selectCurrentUser } from '@/store/rbac';
+import { Button, Input, Select } from '@/components/ui';
 
 export interface AtomicConversionPayload {
   company: Company;
@@ -207,18 +208,23 @@ export function ConvertLeadModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Atomic Lead Conversion"
+    >
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
+            <div className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-tint)] text-[var(--accent)]">
               <ArrowRightLeft className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                Atomic Lead Conversion
+              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+                Convert Lead
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[var(--text-secondary)]">
                 Convert {lead.fullName} into Company, Contact, and optional Deal
               </p>
             </div>
@@ -226,7 +232,8 @@ export function ConvertLeadModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Close modal"
+            className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -234,20 +241,20 @@ export function ConvertLeadModal({
 
         <form onSubmit={handleSubmit} className="space-y-5 p-6">
           {/* Step 1: Company */}
-          <div className="rounded-lg border border-slate-200 p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-700">
-                <Building2 className="h-3.5 w-3.5 text-indigo-600" />
+          <div className="rounded-[var(--radius-md)] border border-[var(--border)] p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                <Building2 className="h-3.5 w-3.5 text-[var(--accent)]" />
                 1. Company Record
               </span>
-              <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs">
+              <div className="inline-flex rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setCompanyMode('new')}
-                  className={`rounded-md px-2.5 py-1 font-medium ${
+                  className={`rounded-[4px] px-2.5 py-1 font-medium transition-colors cursor-pointer ${
                     companyMode === 'new'
-                      ? 'bg-white text-indigo-700 shadow-sm'
-                      : 'text-slate-600'
+                      ? 'bg-[var(--accent-tint)] text-[var(--accent)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   Create New
@@ -255,10 +262,10 @@ export function ConvertLeadModal({
                 <button
                   type="button"
                   onClick={() => setCompanyMode('existing')}
-                  className={`rounded-md px-2.5 py-1 font-medium ${
+                  className={`rounded-[4px] px-2.5 py-1 font-medium transition-colors cursor-pointer ${
                     companyMode === 'existing'
-                      ? 'bg-white text-indigo-700 shadow-sm'
-                      : 'text-slate-600'
+                      ? 'bg-[var(--accent-tint)] text-[var(--accent)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   Link Existing
@@ -268,70 +275,49 @@ export function ConvertLeadModal({
 
             {companyMode === 'new' ? (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Company Name <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newCompanyName}
-                    onChange={(e) => setNewCompanyName(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Industry
-                  </label>
-                  <input
-                    type="text"
-                    value={industry}
-                    onChange={(e) => setIndustry(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Website
-                  </label>
-                  <input
-                    type="url"
-                    value={website}
-                    onChange={(e) => setWebsite(e.target.value)}
-                    placeholder="https://example.com"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600"
-                  />
-                </div>
+                <Input
+                  label="Company Name"
+                  required
+                  type="text"
+                  value={newCompanyName}
+                  onChange={(e) => setNewCompanyName(e.target.value)}
+                  wrapperClassName="sm:col-span-2"
+                />
+                <Input
+                  label="Industry"
+                  type="text"
+                  value={industry}
+                  onChange={(e) => setIndustry(e.target.value)}
+                />
+                <Input
+                  label="Website"
+                  type="url"
+                  value={website}
+                  onChange={(e) => setWebsite(e.target.value)}
+                  placeholder="https://example.com"
+                />
               </div>
             ) : (
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Select Existing Company
-                </label>
-                <select
-                  value={selectedCompanyId}
-                  onChange={(e) => setSelectedCompanyId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600"
-                >
-                  {activeCompanies.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.companyName} ({c.industry ?? 'Enterprise'})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <Select
+                label="Select Existing Company"
+                value={selectedCompanyId}
+                onChange={(e) => setSelectedCompanyId(e.target.value)}
+                options={activeCompanies.map((c) => ({
+                  value: c.id,
+                  label: `${c.companyName} (${c.industry ?? 'Enterprise'})`,
+                }))}
+              />
             )}
           </div>
 
           {/* Step 2: Contact Preview */}
-          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
-            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-700">
-              <UserPlus className="h-3.5 w-3.5 text-indigo-600" />
+          <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-4">
+            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+              <UserPlus className="h-3.5 w-3.5 text-[var(--accent)]" />
               2. Contact Record (Auto-linked to Lead)
             </div>
-            <p className="text-xs text-slate-600">
-              <span className="font-semibold text-slate-900">
+            <p className="text-xs text-[var(--text-secondary)]">
+              <span className="font-semibold text-[var(--text-primary)]">
                 {lead.fullName}
               </span>{' '}
               · {lead.emailAddress} · {lead.phoneNumber ?? 'No phone'}
@@ -339,18 +325,18 @@ export function ConvertLeadModal({
           </div>
 
           {/* Step 3: Optional Deal */}
-          <div className="rounded-lg border border-slate-200 p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-700">
-                <Briefcase className="h-3.5 w-3.5 text-indigo-600" />
+          <div className="rounded-[var(--radius-md)] border border-[var(--border)] p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                <Briefcase className="h-3.5 w-3.5 text-[var(--accent)]" />
                 3. Initial Deal Opportunity
               </span>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-700">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
                 <input
                   type="checkbox"
                   checked={createDeal}
                   onChange={(e) => setCreateDeal(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  className="h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--accent)]"
                 />
                 Create Deal on Conversion
               </label>
@@ -358,93 +344,58 @@ export function ConvertLeadModal({
 
             {createDeal && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Deal Name <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={dealName}
-                    onChange={(e) => setDealName(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Pipeline
-                  </label>
-                  <select
-                    value={pipelineId}
-                    onChange={(e) => setPipelineId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600"
-                  >
-                    {activePipelines.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.pipelineName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Initial Stage
-                  </label>
-                  <select
-                    value={resolvedStageId}
-                    onChange={(e) => setStageId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600"
-                  >
-                    {openStagesForPipeline.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.stageName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Deal Value ({workspace.currencyCode})
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={dealValue}
-                    onChange={(e) => setDealValue(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Expected Closing Date
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={expectedClosingDate}
-                    onChange={(e) => setExpectedClosingDate(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600"
-                  />
-                </div>
+                <Input
+                  label="Deal Name"
+                  required
+                  type="text"
+                  value={dealName}
+                  onChange={(e) => setDealName(e.target.value)}
+                  wrapperClassName="sm:col-span-2"
+                />
+                <Select
+                  label="Pipeline"
+                  value={pipelineId}
+                  onChange={(e) => setPipelineId(e.target.value)}
+                  options={activePipelines.map((p) => ({
+                    value: p.id,
+                    label: p.pipelineName,
+                  }))}
+                />
+                <Select
+                  label="Initial Stage"
+                  value={resolvedStageId}
+                  onChange={(e) => setStageId(e.target.value)}
+                  options={openStagesForPipeline.map((s) => ({
+                    value: s.id,
+                    label: s.stageName,
+                  }))}
+                />
+                <Input
+                  label={`Deal Value (${workspace.currencyCode})`}
+                  type="number"
+                  min={0}
+                  required
+                  value={dealValue}
+                  onChange={(e) => setDealValue(e.target.value)}
+                />
+                <Input
+                  label="Expected Closing Date"
+                  type="date"
+                  required
+                  value={expectedClosingDate}
+                  onChange={(e) => setExpectedClosingDate(e.target.value)}
+                />
               </div>
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
+            <Button type="button" variant="secondary" size="sm" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
-            >
-              Confirm Atomic Conversion
-            </button>
+            </Button>
+            <Button type="submit" variant="primary" size="sm">
+              Confirm Conversion
+            </Button>
           </div>
         </form>
       </div>

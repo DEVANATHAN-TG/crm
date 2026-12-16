@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import {
   BellOff,
   CheckCheck,
-  Lock,
   RotateCcw,
   Search,
   ShieldAlert,
@@ -25,6 +24,8 @@ import {
   markNotificationRead,
 } from '@/store/slices/notificationSlice';
 import { updateNotificationPreferences } from '@/store/slices/employeeSlice';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Button, Input } from '@/components/ui';
 import { NotificationFeedCard } from '@/components/notifications/NotificationFeedCard';
 import { Pagination } from '@/components/shared/Pagination';
 import { EmptyState } from '@/components/shared/EmptyState';
@@ -56,7 +57,6 @@ export default function NotificationsPage() {
 
   const canViewNotifications = hasAction(permissions, 'Notifications', 'View');
 
-  // Scope strictly to the currently signed-in employee, 180-day TTL window & user preferences
   const userNotifications = useMemo(() => {
     return notifications
       .filter(
@@ -143,16 +143,16 @@ export default function NotificationsPage() {
   if (!canViewNotifications) {
     return (
       <div className="mx-auto max-w-2xl py-16">
-        <div className="rounded-xl border border-rose-200 bg-white p-8 text-center shadow-sm">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600">
-            <ShieldAlert className="h-6 w-6" />
+        <div className="rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--surface)] p-8 text-center">
+          <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--status-lost)]/10 text-[var(--status-lost)]">
+            <ShieldAlert className="h-5 w-5" />
           </div>
-          <h1 className="text-lg font-semibold text-slate-900">
+          <h1 className="text-lg font-semibold text-[var(--text-primary)]">
             Access Restricted
           </h1>
-          <p className="mt-2 text-sm text-slate-600">
+          <p className="mt-2 text-sm text-[var(--text-secondary)]">
             Your current role does not have{' '}
-            <span className="font-medium text-slate-800">
+            <span className="font-medium text-[var(--text-primary)]">
               Notifications: View
             </span>{' '}
             permission. Contact your workspace administrator to request access.
@@ -164,45 +164,25 @@ export default function NotificationsPage() {
 
   return (
     <div className="space-y-5">
-      {/* Page Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">
-            Notifications Center
-          </h1>
-          <p className="mt-0.5 text-sm text-slate-500">
-            {counts.total} active alerts (180-day TTL) ·{' '}
-            <span className="font-medium text-indigo-600">
-              {counts.unread} unread
-            </span>{' '}
-            ·{' '}
-            <span
-              className={
-                counts.critical > 0 ? 'font-medium text-rose-600' : ''
-              }
-            >
-              {counts.critical} critical
-            </span>{' '}
-            ({workspace.timeZone})
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-start">
-          <button
-            type="button"
+      <PageHeader
+        title="Notifications"
+        subtitle={`${counts.total} active alerts · ${counts.unread} unread · ${counts.critical} critical (${workspace.timeZone})`}
+        secondarySlot={
+          <Button
+            variant={showPreferences ? 'primary' : 'secondary'}
+            size="md"
+            icon={<SlidersHorizontal className="h-4 w-4" />}
             onClick={() => setShowPreferences((prev) => !prev)}
-            className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
-              showPreferences
-                ? 'border-indigo-300 bg-indigo-50 text-indigo-700'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
             Preferences
-          </button>
-
-          <button
-            type="button"
+          </Button>
+        }
+        primaryAction={
+          <Button
+            variant="primary"
+            size="md"
+            disabled={counts.unread === 0}
+            icon={<CheckCheck className="h-4 w-4" />}
             onClick={() =>
               dispatch(
                 markAllNotificationsRead({
@@ -211,27 +191,22 @@ export default function NotificationsPage() {
                 })
               )
             }
-            disabled={counts.unread === 0}
-            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
           >
-            <CheckCheck className="h-4 w-4" />
             Mark All as Read
-          </button>
-        </div>
-      </div>
+          </Button>
+        }
+      />
 
-      {/* Notification Preferences Panel (Optional toggles; critical alerts always ON) */}
+      {/* Notification Preferences Panel */}
       {showPreferences && (
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">
-                Notification Preferences
-              </h2>
-              <p className="text-xs text-slate-500">
-                Choose which standard alerts appear in your bell &amp; feed.
-              </p>
-            </div>
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+          <div className="mb-3">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Notification Preferences
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Choose which standard alerts appear in your bell &amp; feed.
+            </p>
           </div>
 
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
@@ -247,7 +222,7 @@ export default function NotificationsPage() {
               return (
                 <label
                   key={pref.key}
-                  className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-xs font-medium text-slate-800 hover:bg-slate-100/70"
+                  className="flex cursor-pointer items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
                 >
                   <span>{pref.label}</span>
                   <input
@@ -264,7 +239,7 @@ export default function NotificationsPage() {
                         })
                       )
                     }
-                    className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    className="h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--accent)]"
                   />
                 </label>
               );
@@ -274,10 +249,10 @@ export default function NotificationsPage() {
       )}
 
       {/* Filter Toolbar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3.5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-2.5">
           {/* Status Filter */}
-          <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+          <div className="flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5">
             {(
               [
                 { key: 'all', label: 'All' },
@@ -292,10 +267,10 @@ export default function NotificationsPage() {
                   setStatusFilter(opt.key);
                   setPage(1);
                 }}
-                className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                className={`rounded-[4px] px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
                   statusFilter === opt.key
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[var(--accent-tint)] text-[var(--accent)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {opt.label}
@@ -304,7 +279,7 @@ export default function NotificationsPage() {
           </div>
 
           {/* Severity Filter */}
-          <div className="flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1">
+          <div className="flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5">
             {(
               [
                 { key: 'all', label: 'All Severity' },
@@ -319,10 +294,10 @@ export default function NotificationsPage() {
                   setSeverityFilter(opt.key);
                   setPage(1);
                 }}
-                className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                className={`rounded-[4px] px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
                   severityFilter === opt.key
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[var(--accent-tint)] text-[var(--accent)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {opt.label}
@@ -333,30 +308,29 @@ export default function NotificationsPage() {
 
         {/* Search & Clear */}
         <div className="flex flex-1 flex-wrap items-center gap-2 lg:max-w-md lg:justify-end">
-          <div className="relative min-w-[220px] flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setPage(1);
-              }}
-              placeholder="Search title or message..."
-              aria-label="Search notifications"
-              className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-            />
-          </div>
+          <Input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search title or message..."
+            aria-label="Search notifications"
+            leftIcon={<Search className="h-4 w-4" />}
+            wrapperClassName="min-w-[220px] flex-1"
+          />
 
-          <button
-            type="button"
-            onClick={handleClearFilters}
-            disabled={!hasActiveFilters}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Clear Filters
-          </button>
+          {hasActiveFilters && (
+            <Button
+              variant="secondary"
+              size="md"
+              icon={<RotateCcw className="h-3.5 w-3.5" />}
+              onClick={handleClearFilters}
+            >
+              Clear
+            </Button>
+          )}
         </div>
       </div>
 
@@ -374,18 +348,9 @@ export default function NotificationsPage() {
               ? 'Try clearing your search or adjusting the status and severity filters.'
               : 'New lead alerts, task reminders, and security notices will appear here.'
           }
-          action={
-            hasActiveFilters ? (
-              <button
-                type="button"
-                onClick={handleClearFilters}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-                Clear Filters
-              </button>
-            ) : undefined
-          }
+          actionLabel={hasActiveFilters ? 'Clear Filters' : undefined}
+          onAction={hasActiveFilters ? handleClearFilters : undefined}
+          actionVariant="secondary"
         />
       ) : (
         <div className="space-y-3">
@@ -398,7 +363,7 @@ export default function NotificationsPage() {
               onSelect={handleSelectNotification}
             />
           ))}
-          <div className="overflow-hidden rounded-xl border border-slate-200">
+          <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
             <Pagination
               page={safePage}
               pageSize={pageSize}

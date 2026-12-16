@@ -13,7 +13,6 @@ import {
   Edit3,
   Globe,
   History,
-  MapPin,
   MessageSquarePlus,
   Plus,
   RotateCcw,
@@ -49,11 +48,12 @@ import {
   formatDateTime,
   isTaskOverdue,
 } from '@/lib/formatters';
-import { StatusBadge } from '@/components/shared/StatusBadge';
+import { Button, Select, StatusDot, useToast } from '@/components/ui';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { EmptyState } from '@/components/shared/EmptyState';
 import { PermissionGate } from '@/components/shared/PermissionGate';
 import { ActivityTimeline } from '@/components/shared/ActivityTimeline';
 import { InteractionModal } from '@/components/shared/InteractionModal';
-import { ArchiveConfirmModal } from '@/components/shared/ArchiveConfirmModal';
 import { CompanyFormModal } from '@/components/customers/CompanyFormModal';
 import { ContactFormModal } from '@/components/customers/ContactFormModal';
 
@@ -89,6 +89,7 @@ function Company360Content() {
   }, []);
 
   const dispatch = useAppDispatch();
+  const { toast } = useToast();
   const workspace = useAppSelector((s) => s.workspace.workspace);
   const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
@@ -116,7 +117,6 @@ function Company360Content() {
   const [contactModalOpen, setContactModalOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<Contact | null>(null);
   const [interactionModalOpen, setInteractionModalOpen] = useState(false);
-  const [archiveModalOpen, setArchiveModalOpen] = useState(false);
 
   const company = useMemo(
     () => companies.find((c) => c.id === companyId),
@@ -208,25 +208,25 @@ function Company360Content() {
 
   if (!canViewCustomers || !company || !isAuthorized) {
     return (
-      <div className="mx-auto mt-12 max-w-lg rounded-xl border border-rose-200 bg-white p-8 text-center shadow-sm">
-        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600">
-          <ShieldAlert className="h-6 w-6" />
-        </div>
-        <h1 className="text-lg font-bold text-slate-900">
-          {!company ? 'Company Not Found' : 'Access Restricted'}
-        </h1>
-        <p className="mt-1.5 text-sm text-slate-600">
-          {!company
-            ? `Company "${companyId}" could not be found in ${workspace.companyName}.`
-            : 'You do not have permission or record visibility scope to view this company.'}
-        </p>
-        <Link
-          href="/customers"
-          className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Customers
-        </Link>
+      <div className="mx-auto mt-12 max-w-lg">
+        <EmptyState
+          icon={ShieldAlert}
+          title={!company ? 'Company Not Found' : 'Access Restricted'}
+          description={
+            !company
+              ? `Company "${companyId}" could not be found in ${workspace.companyName}.`
+              : 'You do not have permission or record visibility scope to view this company.'
+          }
+          action={
+            <Link
+              href="/customers"
+              className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--accent)] px-3 text-xs font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Back to Customers
+            </Link>
+          }
+        />
       </div>
     );
   }
@@ -244,6 +244,7 @@ function Company360Content() {
         )
       )
     );
+    toast({ title: 'Company updated', variant: 'success' });
   };
 
   const handleReassignOwner = (newOwnerId: string) => {
@@ -267,6 +268,7 @@ function Company360Content() {
         )
       )
     );
+    toast({ title: 'Owner updated', description: `Assigned to ${nextOwner}` });
   };
 
   const handleToggleArchive = () => {
@@ -283,6 +285,12 @@ function Company360Content() {
         )
       )
     );
+    toast({
+      title: nextArchived ? 'Company archived' : 'Company restored',
+      description: company.companyName,
+      actionLabel: 'Undo',
+      onAction: () => dispatch(toggleArchiveCompany(company.id)),
+    });
   };
 
   const handleSaveContact = (saved: Contact) => {
@@ -304,6 +312,11 @@ function Company360Content() {
         )
       )
     );
+    toast({
+      title: exists ? 'Contact updated' : 'Contact added',
+      description: saved.fullName,
+      variant: 'success',
+    });
   };
 
   const handleTogglePrimaryContact = (contactId: string) => {
@@ -322,6 +335,7 @@ function Company360Content() {
           )
         )
       );
+      toast({ title: `${target.fullName} set as primary contact` });
     }
   };
 
@@ -331,6 +345,7 @@ function Company360Content() {
 
   const handleAddInteraction = (interaction: CustomerInteraction) => {
     dispatch(logInteraction(interaction));
+    toast({ title: 'Interaction logged', variant: 'success' });
   };
 
   const openDealsValue = companyDeals
@@ -338,253 +353,234 @@ function Company360Content() {
     .reduce((sum, d) => sum + d.dealValue, 0);
 
   return (
-    <div className="space-y-6">
-      {/* Breadcrumb & Profile Header */}
-      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+    <div className="space-y-5">
+      <div>
         <Link
           href="/customers"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+          className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent)] hover:underline"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Customers
         </Link>
 
-        <div className="mt-3 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl font-bold text-slate-900">
-                {company.companyName}
-              </h1>
-              <StatusBadge
-                status={company.isArchived ? 'Archived' : 'Active'}
-              />
-            </div>
-
-            <div className="mt-2 flex flex-wrap items-center gap-4 text-xs text-slate-600">
-              <span>{company.industry ?? 'Enterprise IT'}</span>
-              <span className="inline-flex items-center gap-1">
-                <MapPin className="h-3.5 w-3.5 text-slate-400" />
-                {company.location ?? 'India'}
-              </span>
-              {company.website && (
-                <a
-                  href={company.website}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-indigo-600 hover:underline"
+        <PageHeader
+          title={company.companyName}
+          subtitle={`${company.industry ?? 'Company'} · ${
+            company.location ?? 'No location'
+          }`}
+          secondarySlot={
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusDot status={company.isArchived ? 'Archived' : 'Active'} />
+              <PermissionGate module="Customers" action="Log">
+                {!company.isArchived && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<MessageSquarePlus className="h-3.5 w-3.5" />}
+                    onClick={() => setInteractionModalOpen(true)}
+                  >
+                    Log Interaction
+                  </Button>
+                )}
+              </PermissionGate>
+              <PermissionGate module="Customers" action="Edit">
+                {!company.isArchived && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={<Edit3 className="h-3.5 w-3.5" />}
+                    onClick={() => setEditCompanyOpen(true)}
+                  >
+                    Edit
+                  </Button>
+                )}
+              </PermissionGate>
+              <PermissionGate module="Customers" action="Delete">
+                <Button
+                  variant={company.isArchived ? 'secondary' : 'danger'}
+                  size="sm"
+                  icon={
+                    company.isArchived ? (
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    ) : (
+                      <Archive className="h-3.5 w-3.5" />
+                    )
+                  }
+                  onClick={handleToggleArchive}
                 >
-                  <Globe className="h-3.5 w-3.5" />
-                  {company.website}
-                </a>
-              )}
-              <span>
-                Open Pipeline:{' '}
-                <strong className="text-slate-900">
-                  {formatCurrency(openDealsValue, workspace.currencyCode)}
-                </strong>
-              </span>
+                  {company.isArchived ? 'Restore' : 'Archive'}
+                </Button>
+              </PermissionGate>
             </div>
-          </div>
+          }
+        />
+      </div>
 
-          {/* Quick Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2.5">
-            {canAssignCustomers && !company.isArchived && (
-              <select
-                aria-label="Reassign Account Owner"
+      {/* Summary Strip */}
+      <div className="grid grid-cols-1 gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:grid-cols-4">
+        <div>
+          <p className="text-xs text-[var(--text-muted)]">Open Pipeline</p>
+          <p className="mt-1 text-[16px] font-semibold text-[var(--text-primary)] tabular-nums">
+            {formatCurrency(openDealsValue, workspace.currencyCode)}
+          </p>
+        </div>
+        <div>
+          <p className="text-xs text-[var(--text-muted)]">Contacts</p>
+          <p className="mt-1 text-[16px] font-semibold text-[var(--text-primary)] tabular-nums">
+            {companyContacts.length}
+          </p>
+        </div>
+        <div>
+          <p className="text-xs text-[var(--text-muted)]">Website</p>
+          {company.website ? (
+            <a
+              href={company.website}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-1 inline-flex items-center gap-1 text-[13px] font-medium text-[var(--accent)] hover:underline truncate"
+            >
+              <Globe className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{company.website}</span>
+            </a>
+          ) : (
+            <p className="mt-1 text-[13px] text-[var(--text-muted)]">—</p>
+          )}
+        </div>
+        <div>
+          <p className="text-xs text-[var(--text-muted)]">Account Owner</p>
+          {canAssignCustomers && !company.isArchived ? (
+            <div className="mt-1">
+              <Select
                 value={company.assignedEmployeeId ?? ''}
                 onChange={(e) => handleReassignOwner(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-indigo-500"
               >
-                <option value="">Unassigned Owner</option>
-                {employees.filter((e) => !e.isArchived).map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    Owner: {emp.fullName}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            <PermissionGate module="Customers" action="Edit">
-              <button
-                type="button"
-                onClick={() => setInteractionModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-              >
-                <MessageSquarePlus className="h-3.5 w-3.5" />
-                Log Interaction
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setEditCompanyOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                <Edit3 className="h-3.5 w-3.5" />
-                Edit
-              </button>
-            </PermissionGate>
-
-            <PermissionGate module="Customers" action="Delete">
-              <button
-                type="button"
-                onClick={() => setArchiveModalOpen(true)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-semibold ${
-                  company.isArchived
-                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                    : 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-                }`}
-              >
-                {company.isArchived ? (
-                  <>
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    Restore
-                  </>
-                ) : (
-                  <>
-                    <Archive className="h-3.5 w-3.5" />
-                    Archive
-                  </>
-                )}
-              </button>
-            </PermissionGate>
-          </div>
+                <option value="">Unassigned</option>
+                {employees
+                  .filter((e) => !e.isArchived)
+                  .map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.fullName}
+                    </option>
+                  ))}
+              </Select>
+            </div>
+          ) : (
+            <p className="mt-1 text-[13px] font-medium text-[var(--text-primary)]">
+              {getEmployeeName(company.assignedEmployeeId)}
+            </p>
+          )}
         </div>
       </div>
 
-      {/* 360° Relational Tabs */}
-      <div className="flex flex-wrap items-center gap-1 rounded-xl border border-slate-200 bg-white p-1.5 shadow-sm">
-        <button
-          type="button"
-          onClick={() => setActiveTab('contacts')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
-            activeTab === 'contacts'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-          }`}
-        >
-          <Users className="h-3.5 w-3.5" />
-          Contacts ({companyContacts.length})
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('deals')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
-            activeTab === 'deals'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-          }`}
-        >
-          <Briefcase className="h-3.5 w-3.5" />
-          Deals ({companyDeals.length})
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('tasks')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
-            activeTab === 'tasks'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-          }`}
-        >
-          <Clock className="h-3.5 w-3.5" />
-          Tasks ({linkedTasks.length})
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('activity')}
-          className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
-            activeTab === 'activity'
-              ? 'bg-indigo-600 text-white shadow-sm'
-              : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-          }`}
-        >
-          <History className="h-3.5 w-3.5" />
-          Activity & History ({companyInteractions.length + companyHistories.length})
-        </button>
+      {/* Section Tabs */}
+      <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border)]">
+        {[
+          { key: 'contacts', label: `Contacts (${companyContacts.length})`, icon: Users },
+          { key: 'deals', label: `Deals (${companyDeals.length})`, icon: Briefcase },
+          { key: 'tasks', label: `Tasks (${linkedTasks.length})`, icon: Clock },
+          {
+            key: 'activity',
+            label: `Activity (${companyInteractions.length + companyHistories.length})`,
+            icon: History,
+          },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setActiveTab(tab.key as typeof activeTab)}
+              className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-[13px] font-medium transition-colors cursor-pointer ${
+                active
+                  ? 'border-[var(--accent)] text-[var(--accent)]'
+                  : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Tab Content */}
       {activeTab === 'contacts' && (
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">
-                Company Contacts
-              </h2>
-              <p className="text-xs text-slate-500">
-                Stakeholders and decision makers linked to {company.companyName}
-              </p>
-            </div>
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
+              Stakeholders &amp; Contacts
+            </h2>
             <PermissionGate module="Customers" action="Create">
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingContact(null);
-                  setContactModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Add Contact
-              </button>
+              {!company.isArchived && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<Plus className="h-3.5 w-3.5" />}
+                  onClick={() => {
+                    setEditingContact(null);
+                    setContactModalOpen(true);
+                  }}
+                >
+                  Add Contact
+                </Button>
+              )}
             </PermissionGate>
           </div>
 
           {companyContacts.length === 0 ? (
-            <p className="py-8 text-center text-xs text-slate-500">
-              No active contacts recorded for this company.
-            </p>
+            <EmptyState
+              icon={Users}
+              title="No contacts linked yet"
+              description="Add a stakeholder contact to track conversations and primary points of contact."
+            />
           ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="divide-y divide-[var(--border)] rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
               {companyContacts.map((ct) => (
                 <div
                   key={ct.id}
-                  className="flex items-start justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 p-4"
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                 >
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <p className="text-sm font-semibold text-slate-900">
+                      <span className="font-medium text-[var(--text-primary)]">
                         {ct.fullName}
-                      </p>
+                      </span>
                       {ct.isPrimary && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
-                          <Star className="h-2.5 w-2.5 fill-amber-500 text-amber-500" />
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)]">
+                          <Star className="h-3 w-3 fill-current" />
                           Primary
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500">
-                      {ct.designation ?? 'Stakeholder'}
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      {ct.designation ? `${ct.designation} · ` : ''}
+                      {ct.email} · {ct.phone}
                     </p>
-                    <p className="mt-2 text-xs text-slate-700">{ct.email}</p>
-                    <p className="text-xs text-slate-500">{ct.phone}</p>
                   </div>
 
-                  <div className="flex flex-col items-end gap-1.5">
-                    <PermissionGate module="Customers" action="Edit">
-                      <button
-                        type="button"
+                  <div className="flex items-center gap-2">
+                    {canEditCustomers && !ct.isPrimary && !company.isArchived && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleTogglePrimaryContact(ct.id)}
+                      >
+                        Set Primary
+                      </Button>
+                    )}
+                    {canEditCustomers && !company.isArchived && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         onClick={() => {
                           setEditingContact(ct);
                           setContactModalOpen(true);
                         }}
-                        className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                       >
                         Edit
-                      </button>
-                      {!ct.isPrimary && (
-                        <button
-                          type="button"
-                          onClick={() => handleTogglePrimaryContact(ct.id)}
-                          className="text-[11px] font-medium text-indigo-600 hover:underline"
-                        >
-                          Make Primary
-                        </button>
-                      )}
-                    </PermissionGate>
+                      </Button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -594,112 +590,96 @@ function Company360Content() {
       )}
 
       {activeTab === 'deals' && (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="space-y-3">
           {companyDeals.length === 0 ? (
-            <p className="py-10 text-center text-xs text-slate-500">
-              No deals associated with {company.companyName}.
-            </p>
+            <EmptyState
+              icon={Briefcase}
+              title="No deals for this company"
+              description="Opportunities linked to this company will appear here."
+            />
           ) : (
-            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-              <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-4 py-3">Deal Name</th>
-                  <th className="px-4 py-3">Pipeline & Stage</th>
-                  <th className="px-4 py-3">Value</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Expected Close</th>
-                  <th className="px-4 py-3">Owner</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {companyDeals.map((deal) => (
-                  <tr key={deal.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3.5">
-                      <Link
-                        href={`/deals/${deal.id}`}
-                        className="font-semibold text-indigo-700 hover:underline"
-                      >
-                        {deal.dealName}
-                      </Link>
-                      <p className="text-[11px] text-slate-500">
-                        {deal.serviceProduct}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3.5 text-slate-700">
+            <div className="divide-y divide-[var(--border)] rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
+              {companyDeals.map((deal) => (
+                <Link
+                  key={deal.id}
+                  href={`/deals/${deal.id}`}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-[var(--surface-subtle)]"
+                >
+                  <div>
+                    <p className="font-medium text-[var(--text-primary)]">
+                      {deal.dealName}
+                    </p>
+                    <p className="text-xs text-[var(--text-secondary)]">
                       {getStageLabel(deal.pipelineId, deal.dealStageId)}
-                    </td>
-                    <td className="px-4 py-3.5 font-semibold text-slate-900">
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <StatusDot status={deal.closureStatus} />
+                    <span className="font-semibold text-[var(--text-primary)] tabular-nums">
                       {formatCurrency(deal.dealValue, workspace.currencyCode)}
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <StatusBadge status={deal.closureStatus} />
-                    </td>
-                    <td className="px-4 py-3.5 text-slate-600">
-                      {deal.expectedClosingDate}
-                    </td>
-                    <td className="px-4 py-3.5 text-slate-700">
-                      {getEmployeeName(deal.assignedEmployeeId)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </span>
+                  </div>
+                </Link>
+              ))}
+            </div>
           )}
         </div>
       )}
 
       {activeTab === 'tasks' && (
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="space-y-3">
           {linkedTasks.length === 0 ? (
-            <p className="py-8 text-center text-xs text-slate-500">
-              No active tasks linked to {company.companyName}.
-            </p>
+            <EmptyState
+              icon={Clock}
+              title="No tasks linked"
+              description="Follow-ups and tasks related to this company will appear here."
+            />
           ) : (
-            <div className="space-y-3">
+            <div className="divide-y divide-[var(--border)] rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
               {linkedTasks.map((task) => {
-                const done = task.status === 'Completed';
+                const isDone = task.status === 'Completed';
                 const overdue = isTaskOverdue(task.dueAt, task.status, now);
-
                 return (
                   <div
                     key={task.id}
-                    className="flex items-start gap-3 rounded-lg border border-slate-100 bg-slate-50/70 p-3.5"
+                    className="flex items-center justify-between gap-3 px-4 py-3"
                   >
-                    <button
-                      type="button"
-                      onClick={() => handleToggleTaskStatus(task.id)}
-                      className="mt-0.5 text-slate-400 hover:text-indigo-600"
-                    >
-                      {done ? (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                      ) : (
-                        <Circle className="h-4 w-4" />
-                      )}
-                    </button>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleTaskStatus(task.id)}
+                        aria-label="Toggle task complete"
+                        className="text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
+                      >
+                        {isDone ? (
+                          <CheckCircle2 className="h-4 w-4 text-[var(--status-won)]" />
+                        ) : (
+                          <Circle className="h-4 w-4" />
+                        )}
+                      </button>
+                      <div className="min-w-0">
                         <p
-                          className={`text-xs font-semibold ${
-                            done
-                              ? 'text-slate-400 line-through'
-                              : 'text-slate-900'
+                          className={`truncate font-medium ${
+                            isDone
+                              ? 'line-through text-[var(--text-muted)]'
+                              : 'text-[var(--text-primary)]'
                           }`}
                         >
                           {task.taskTitle}
                         </p>
-                        <div className="flex items-center gap-1.5">
-                          {overdue && (
-                            <StatusBadge status="Overdue" tone="rose" />
-                          )}
-                          <StatusBadge status={task.priority} />
-                          <StatusBadge status={task.status} />
-                        </div>
+                        <p
+                          className={`text-xs tabular-nums ${
+                            overdue
+                              ? 'text-[var(--status-lost)]'
+                              : 'text-[var(--text-muted)]'
+                          }`}
+                        >
+                          Due {formatDateTime(task.dueAt, workspace.timeZone)} ·{' '}
+                          {getEmployeeName(task.assignedEmployeeId)}
+                        </p>
                       </div>
-                      <p className="mt-1 text-[11px] text-slate-500">
-                        Due {formatDateTime(task.dueAt, workspace.timeZone)} ·{' '}
-                        Assignee: {getEmployeeName(task.assignedEmployeeId)}
-                      </p>
                     </div>
+                    <StatusDot status={overdue ? 'Overdue' : task.status} />
                   </div>
                 );
               })}
@@ -712,12 +692,11 @@ function Company360Content() {
         <ActivityTimeline
           histories={companyHistories}
           interactions={companyInteractions}
+          canLogInteraction={!company.isArchived}
           onLogInteraction={() => setInteractionModalOpen(true)}
-          canLogInteraction={canEditCustomers && !company.isArchived}
         />
       )}
 
-      {/* Edit Company Modal */}
       {editCompanyOpen && (
         <CompanyFormModal
           isOpen={editCompanyOpen}
@@ -728,14 +707,10 @@ function Company360Content() {
         />
       )}
 
-      {/* Add / Edit Contact Modal */}
       {contactModalOpen && (
         <ContactFormModal
           isOpen={contactModalOpen}
-          onClose={() => {
-            setContactModalOpen(false);
-            setEditingContact(null);
-          }}
+          onClose={() => setContactModalOpen(false)}
           initialContact={editingContact}
           companies={companies}
           fixedCompanyId={company.id}
@@ -744,32 +719,29 @@ function Company360Content() {
         />
       )}
 
-      {/* Log Interaction Modal */}
-      <InteractionModal
-        isOpen={interactionModalOpen}
-        onClose={() => setInteractionModalOpen(false)}
-        entityType="Company"
-        entityId={company.id}
-        entityLabel={company.companyName}
-        onSubmit={handleAddInteraction}
-      />
-
-      {/* Soft Archive / Restore Modal */}
-      <ArchiveConfirmModal
-        isOpen={archiveModalOpen}
-        onClose={() => setArchiveModalOpen(false)}
-        onConfirm={handleToggleArchive}
-        entityType="Company"
-        entityName={company.companyName}
-        isCurrentlyArchived={company.isArchived}
-      />
+      {interactionModalOpen && (
+        <InteractionModal
+          isOpen={interactionModalOpen}
+          onClose={() => setInteractionModalOpen(false)}
+          entityType="Company"
+          entityId={company.id}
+          entityLabel={company.companyName}
+          onSubmit={handleAddInteraction}
+        />
+      )}
     </div>
   );
 }
 
-export default function Company360DetailPage() {
+export default function Company360Page() {
   return (
-    <Suspense fallback={<div className="p-6 text-sm text-slate-500">Loading...</div>}>
+    <Suspense
+      fallback={
+        <div className="p-4 text-sm text-[var(--text-muted)]">
+          Loading company...
+        </div>
+      }
+    >
       <Company360Content />
     </Suspense>
   );

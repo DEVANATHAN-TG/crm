@@ -1,16 +1,19 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Archive,
+  ArrowRightLeft,
   Download,
   Edit3,
   Eye,
+  Filter,
   Plus,
   RotateCcw,
   Search,
   ShieldAlert,
+  X,
 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
@@ -24,19 +27,50 @@ import {
 } from '@/store/rbac';
 import {
   addLead,
+  appendAuditLog,
   appendHistory,
+  convertLeadAtomic,
   toggleArchiveLead,
   updateLead,
 } from '@/store/slices/crmSlice';
-import { HistoryRecord, Lead } from '@/types/crm';
+import { HistoryRecord, Lead, LeadStatus } from '@/types/crm';
 import { formatRelativeTime } from '@/lib/formatters';
-import { StatusBadge } from '@/components/shared/StatusBadge';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { PermissionGate } from '@/components/shared/PermissionGate';
-import { ArchiveConfirmModal } from '@/components/shared/ArchiveConfirmModal';
 import { Pagination } from '@/components/shared/Pagination';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { LeadFormModal } from '@/components/leads/LeadFormModal';
+import {
+  AtomicConversionPayload,
+  ConvertLeadModal,
+} from '@/components/leads/ConvertLeadModal';
+import { LeadDetailDrawer } from '@/components/leads/LeadDetailDrawer';
 import { getScopeVisibleEmployees } from '@/components/dashboard/dashboardFilters';
+import {
+  Button,
+  Input,
+  PopoverMenu,
+  PopoverMenuItem,
+  RowActionsMenu,
+  StatusDot,
+  Table,
+  TableColumn,
+  TableSkeleton,
+  getInitials,
+  useToast,
+} from '@/components/ui';
+
+type SavedView = 'all' | 'my' | 'unassigned' | 'archived';
+
+const LEAD_STATUSES: LeadStatus[] = [
+  'New',
+  'Contacted',
+  'Qualified',
+  'Proposal Sent',
+  'Negotiation',
+  'Won',
+  'Lost',
+];
 
 let leadHistorySeq = 1;
 function createLeadHistoryRecord(
@@ -46,7 +80,7 @@ function createLeadHistoryRecord(
   previousValue?: string,
   newValue?: string
 ): HistoryRecord {
-  const id = `hist_lead_${leadHistorySeq++}`;
+  const id = `hist_lead_${Date.now()}_${leadHistorySeq++}`;
   return {
     id,
     entityType: 'Lead',
@@ -59,8 +93,12 @@ function createLeadHistoryRecord(
   };
 }
 
-export default function LeadsListPage() {
+function LeadsListContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const dispatch = useAppDispatch();
+  const { toast } = useToast();
+
   const workspace = useAppSelector((s) => s.workspace.workspace);
   const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
@@ -69,29 +107,59 @@ export default function LeadsListPage() {
     (s) => s.employees.reportingHierarchy
   );
   const leads = useAppSelector((s) => s.crm.leads);
-  const histories = useAppSelector((s) => s.crm.histories);
+  const companies = useAppSelector((s) => s.crm.companies);
+  const pipelines = useAppSelector((s) => s.crm.pipelines);
 
   const [now, setNow] = useState<number | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+
   useEffect(() => {
-    const id = requestAnimationFrame(() => setNow(Date.now()));
+    const id = requestAnimationFrame(() => {
+      setNow(Date.now());
+      setHydrated(true);
+    });
     return () => cancelAnimationFrame(id);
   }, []);
 
   const canViewLeads = hasAction(permissions, 'Leads', 'View');
+  const canCreateLeads = hasAction(permissions, 'Leads', 'Create');
+  const canEditLeads = hasAction(permissions, 'Leads', 'Edit');
+  const canDeleteLeads = hasAction(permissions, 'Leads', 'Delete');
   const canAssignLeads = hasAction(permissions, 'Leads', 'Assign');
+  const canCreateCustomer = hasAction(permissions, 'Customers', 'Create');
   const maxAllowedScope = getScope(permissions, 'Leads');
 
+  const [savedView, setSavedView] = useState<SavedView>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [sourceFilter, setSourceFilter] = useState<string>('all');
   const [ownerFilter, setOwnerFilter] = useState<string>('all');
-  const [showArchived, setShowArchived] = useState<boolean>(false);
+  const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
 
   const [formModalOpen, setFormModalOpen] = useState(false);
   const [editingLead, setEditingLead] = useState<Lead | null>(null);
-  const [archiveTarget, setArchiveTarget] = useState<Lead | null>(null);
+  const [convertTarget, setConvertTarget] = useState<Lead | null>(null);
+
+  const openLeadId = searchParams.get('lead');
+  const drawerLead = useMemo(
+    () => (openLeadId ? leads.find((l) => l.id === openLeadId) ?? null : null),
+    [leads, openLeadId]
+  );
+
+  const openLeadDrawer = (leadId: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('lead', leadId);
+    router.replace(`/leads?${params.toString()}`, { scroll: false });
+  };
+
+  const closeLeadDrawer = () => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('lead');
+    const qs = params.toString();
+    router.replace(qs ? `/leads?${qs}` : '/leads', { scroll: false });
+  };
 
   const directReportIds = useMemo(
     () => getDirectReportIds(currentUser.id, reportingHierarchy, employees),
@@ -122,13 +190,11 @@ export default function LeadsListPage() {
       : 'all';
   }, [ownerFilter, accessibleEmployees]);
 
-  // Filtered rows for table
-  const filteredLeads = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return leads.filter((lead) => {
-      if (lead.isArchived !== showArchived) return false;
-      if (
-        !canAccessRecord({
+  // All leads visible to current user (for saved view counts)
+  const visibleLeads = useMemo(
+    () =>
+      leads.filter((lead) =>
+        canAccessRecord({
           permissions,
           currentUserId: currentUser.id,
           module: 'Leads',
@@ -137,9 +203,45 @@ export default function LeadsListPage() {
           reportingHierarchy,
           employees,
         })
-      ) {
-        return false;
+      ),
+    [leads, permissions, currentUser.id, reportingHierarchy, employees]
+  );
+
+  const viewCounts = useMemo(() => {
+    let all = 0;
+    let my = 0;
+    let unassigned = 0;
+    let archived = 0;
+
+    for (const lead of visibleLeads) {
+      if (lead.isArchived) {
+        archived += 1;
+      } else {
+        all += 1;
+        if (lead.assignedEmployeeId === currentUser.id) my += 1;
+        if (!lead.assignedEmployeeId) unassigned += 1;
       }
+    }
+
+    return { all, my, unassigned, archived };
+  }, [visibleLeads, currentUser.id]);
+
+  // Filtered rows for table
+  const filteredLeads = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return visibleLeads.filter((lead) => {
+      if (savedView === 'archived') {
+        if (!lead.isArchived) return false;
+      } else {
+        if (lead.isArchived) return false;
+        if (savedView === 'my' && lead.assignedEmployeeId !== currentUser.id) {
+          return false;
+        }
+        if (savedView === 'unassigned' && lead.assignedEmployeeId) {
+          return false;
+        }
+      }
+
       if (statusFilter === 'Converted' && !lead.convertedAt) return false;
       if (
         statusFilter !== 'all' &&
@@ -158,18 +260,16 @@ export default function LeadsListPage() {
         return false;
       }
       if (q) {
-        const hay = `${lead.fullName} ${lead.companyName ?? ''} ${lead.emailAddress
-          } ${lead.serviceInterested}`.toLowerCase();
+        const hay = `${lead.fullName} ${lead.companyName ?? ''} ${
+          lead.emailAddress
+        } ${lead.serviceInterested}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [
-    leads,
-    showArchived,
-    permissions,
-    reportingHierarchy,
-    employees,
+    visibleLeads,
+    savedView,
     currentUser.id,
     statusFilter,
     sourceFilter,
@@ -213,6 +313,10 @@ export default function LeadsListPage() {
         `Status: ${existing.leadStatus} | Service: ${existing.serviceInterested}`,
         `Status: ${saved.leadStatus} | Service: ${saved.serviceInterested}`
       );
+      toast({
+        title: `Updated ${saved.fullName}`,
+        variant: 'success',
+      });
     } else {
       dispatch(addLead(saved));
       appendLeadHistory(
@@ -221,33 +325,123 @@ export default function LeadsListPage() {
         undefined,
         `Status: ${saved.leadStatus} | Source: ${saved.leadSource}`
       );
+      toast({
+        title: `Created lead ${saved.fullName}`,
+        variant: 'success',
+      });
     }
   };
 
-  const handleReassignOwner = (lead: Lead, newOwnerId: string) => {
-    const prevOwner = getEmployeeName(lead.assignedEmployeeId);
-    const nextOwner = getEmployeeName(newOwnerId || undefined);
-    dispatch(
-      updateLead({
-        ...lead,
-        assignedEmployeeId: newOwnerId || undefined,
-        updatedAt: new Date().toISOString(),
-      })
-    );
-    appendLeadHistory(lead.id, 'Owner Reassigned', prevOwner, nextOwner);
+  const handleInlineStatusChange = (lead: Lead, nextStatus: LeadStatus) => {
+    if (!canEditLeads || lead.isArchived || lead.leadStatus === nextStatus) {
+      return;
+    }
+    const prevLead = lead;
+    const nowIso = new Date().toISOString();
+
+    try {
+      dispatch(updateLead({ ...lead, leadStatus: nextStatus, updatedAt: nowIso }));
+      appendLeadHistory(lead.id, 'Status Changed', prevLead.leadStatus, nextStatus);
+      toast({
+        title: `Status updated to ${nextStatus}`,
+        description: lead.fullName,
+        variant: 'success',
+      });
+    } catch {
+      dispatch(updateLead(prevLead));
+      toast({
+        title: 'Could not update status',
+        description: 'Changes have been rolled back.',
+        variant: 'error',
+      });
+    }
   };
 
-  const handleConfirmArchiveToggle = () => {
-    if (!archiveTarget) return;
-    const nextArchived = !archiveTarget.isArchived;
-    dispatch(toggleArchiveLead(archiveTarget.id));
+  const handleInlineOwnerChange = (lead: Lead, nextOwnerId: string) => {
+    if (!canAssignLeads || lead.isArchived) return;
+    const normalizedId = nextOwnerId === '__unassigned__' ? undefined : nextOwnerId;
+    if (lead.assignedEmployeeId === normalizedId) return;
+
+    const prevLead = lead;
+    const prevOwner = getEmployeeName(lead.assignedEmployeeId);
+    const nextOwner = getEmployeeName(normalizedId);
+
+    try {
+      dispatch(
+        updateLead({
+          ...lead,
+          assignedEmployeeId: normalizedId,
+          updatedAt: new Date().toISOString(),
+        })
+      );
+      appendLeadHistory(lead.id, 'Owner Reassigned', prevOwner, nextOwner);
+      toast({
+        title: `Assigned to ${nextOwner}`,
+        description: lead.fullName,
+        variant: 'success',
+      });
+    } catch {
+      dispatch(updateLead(prevLead));
+      toast({
+        title: 'Could not reassign owner',
+        description: 'Changes have been rolled back.',
+        variant: 'error',
+      });
+    }
+  };
+
+  const handleArchiveToggleWithUndo = (lead: Lead) => {
+    const willArchive = !lead.isArchived;
+    dispatch(toggleArchiveLead(lead.id));
     appendLeadHistory(
-      archiveTarget.id,
-      nextArchived ? 'Lead Soft-Archived' : 'Lead Restored',
-      `isArchived: ${archiveTarget.isArchived}`,
-      `isArchived: ${nextArchived}`
+      lead.id,
+      willArchive ? 'Lead Soft-Archived' : 'Lead Restored',
+      `isArchived: ${lead.isArchived}`,
+      `isArchived: ${willArchive}`
     );
-    setArchiveTarget(null);
+
+    toast({
+      title: willArchive ? `Archived ${lead.fullName}` : `Restored ${lead.fullName}`,
+      variant: 'default',
+      actionLabel: 'Undo',
+      onAction: () => {
+        dispatch(toggleArchiveLead(lead.id));
+        appendLeadHistory(
+          lead.id,
+          willArchive ? 'Lead Restored (Undo)' : 'Lead Soft-Archived (Undo)',
+          `isArchived: ${willArchive}`,
+          `isArchived: ${!willArchive}`
+        );
+        toast({
+          title: willArchive ? `Restored ${lead.fullName}` : `Archived ${lead.fullName}`,
+          variant: 'success',
+        });
+      },
+    });
+  };
+
+  const handleAtomicConvert = (payload: AtomicConversionPayload) => {
+    if (!convertTarget) return;
+    dispatch(
+      convertLeadAtomic({
+        leadId: convertTarget.id,
+        convertedAt: payload.convertedAt,
+        newCompany: payload.isNewCompany ? payload.company : undefined,
+        existingCompanyId: payload.isNewCompany ? undefined : payload.company.id,
+        newContact: payload.contact,
+        newDeal: payload.deal,
+      })
+    );
+    dispatch(appendHistory(payload.historyRecord));
+    dispatch(appendAuditLog(payload.auditLog));
+    toast({
+      title: 'Lead converted',
+      description: payload.deal
+        ? `Created deal "${payload.deal.dealName}"`
+        : `Created contact "${payload.contact.fullName}"`,
+      variant: 'success',
+    });
+    setConvertTarget(null);
   };
 
   const handleExportCsv = () => {
@@ -294,302 +488,581 @@ export default function LeadsListPage() {
     URL.revokeObjectURL(url);
   };
 
+  const hasActiveFilters =
+    statusFilter !== 'all' ||
+    sourceFilter !== 'all' ||
+    effectiveOwnerFilter !== 'all' ||
+    searchQuery.trim().length > 0;
+
+  const clearAllFilters = () => {
+    setStatusFilter('all');
+    setSourceFilter('all');
+    setOwnerFilter('all');
+    setSearchQuery('');
+    setPage(1);
+  };
+
+  const statusMenuItems: PopoverMenuItem[] = LEAD_STATUSES.map((st) => ({
+    id: st,
+    label: st,
+    statusDot: st,
+  }));
+
+  const ownerMenuItems: PopoverMenuItem[] = [
+    { id: '__unassigned__', label: 'Unassigned', avatarInitials: '—' },
+    ...accessibleEmployees.map((emp) => ({
+      id: emp.id,
+      label: emp.fullName,
+      description: emp.designation,
+      avatarInitials: getInitials(emp.fullName),
+    })),
+  ];
+
+  const columns: TableColumn<Lead>[] = [
+    {
+      key: 'name',
+      header: 'Lead & Company',
+      render: (lead) => (
+        <div className="min-w-0">
+          <p className="truncate font-semibold text-[var(--text-primary)]">
+            {lead.fullName}
+          </p>
+          <p className="truncate text-[12px] text-[var(--text-muted)]">
+            {lead.companyName ?? 'Individual'} · {lead.leadSource}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'contact',
+      header: 'Contact',
+      render: (lead) => (
+        <div className="min-w-0">
+          <p className="truncate text-[var(--text-primary)]">
+            {lead.emailAddress}
+          </p>
+          <p className="truncate text-[12px] text-[var(--text-muted)]">
+            {lead.phoneNumber ?? '—'}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'service',
+      header: 'Service',
+      render: (lead) => (
+        <span className="line-clamp-1 max-w-[200px] text-[var(--text-secondary)]">
+          {lead.serviceInterested}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (lead) => (
+        <div className="flex items-center gap-2">
+          {canEditLeads && !lead.isArchived ? (
+            <PopoverMenu
+              searchable
+              searchPlaceholder="Change status..."
+              selectedId={lead.leadStatus}
+              items={statusMenuItems}
+              onSelect={(item) =>
+                handleInlineStatusChange(lead, item.id as LeadStatus)
+              }
+              ariaLabel={`Change status for ${lead.fullName}`}
+              trigger={
+                <button
+                  type="button"
+                  className="inline-flex items-center rounded-[var(--radius-sm)] px-1.5 py-0.5 transition-colors hover:bg-[var(--border)]/50 cursor-pointer"
+                >
+                  <StatusDot status={lead.leadStatus} />
+                </button>
+              }
+            />
+          ) : (
+            <StatusDot status={lead.leadStatus} />
+          )}
+          {lead.convertedAt && (
+            <span className="text-[11px] font-medium text-[var(--status-won)]">
+              Converted
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: 'owner',
+      header: 'Owner',
+      render: (lead) => {
+        const ownerName = getEmployeeName(lead.assignedEmployeeId);
+        if (canAssignLeads && !lead.isArchived) {
+          return (
+            <PopoverMenu
+              searchable
+              searchPlaceholder="Assign owner..."
+              selectedId={lead.assignedEmployeeId ?? '__unassigned__'}
+              items={ownerMenuItems}
+              onSelect={(item) => handleInlineOwnerChange(lead, item.id)}
+              ariaLabel={`Assign owner for ${lead.fullName}`}
+              trigger={
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[13px] text-[var(--text-primary)] transition-colors hover:bg-[var(--border)]/50 cursor-pointer"
+                >
+                  <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-tint)] text-[10px] font-semibold text-[var(--accent-text)]">
+                    {lead.assignedEmployeeId ? getInitials(ownerName) : '—'}
+                  </span>
+                  <span className="truncate max-w-[120px]">{ownerName}</span>
+                </button>
+              }
+            />
+          );
+        }
+        return (
+          <span className="text-[13px] text-[var(--text-secondary)]">
+            {ownerName}
+          </span>
+        );
+      },
+    },
+    {
+      key: 'updated',
+      header: 'Updated',
+      render: (lead) => (
+        <span className="text-[12px] text-[var(--text-muted)] tabular-nums whitespace-nowrap">
+          {formatRelativeTime(lead.updatedAt, workspace.timeZone, now)}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: '',
+      align: 'right',
+      width: '48px',
+      render: (lead) => {
+        const canConvert =
+          !lead.isArchived &&
+          !lead.convertedAt &&
+          canEditLeads &&
+          canCreateCustomer;
+
+        const items: PopoverMenuItem[] = [
+          {
+            id: 'view',
+            label: 'View details',
+            icon: <Eye className="h-3.5 w-3.5" />,
+          },
+          ...(canEditLeads
+            ? [
+                {
+                  id: 'edit',
+                  label: 'Edit lead',
+                  icon: <Edit3 className="h-3.5 w-3.5" />,
+                },
+              ]
+            : []),
+          ...(canConvert
+            ? [
+                {
+                  id: 'convert',
+                  label: 'Convert to deal',
+                  icon: <ArrowRightLeft className="h-3.5 w-3.5" />,
+                },
+              ]
+            : []),
+          ...(canDeleteLeads
+            ? [
+                {
+                  id: 'archive',
+                  label: lead.isArchived ? 'Restore lead' : 'Archive lead',
+                  icon: lead.isArchived ? (
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  ) : (
+                    <Archive className="h-3.5 w-3.5" />
+                  ),
+                  danger: !lead.isArchived,
+                },
+              ]
+            : []),
+        ];
+
+        return (
+          <RowActionsMenu
+            ariaLabel={`Actions for ${lead.fullName}`}
+            items={items}
+            onSelect={(item) => {
+              if (item.id === 'view') {
+                openLeadDrawer(lead.id);
+              } else if (item.id === 'edit') {
+                setEditingLead(lead);
+                setFormModalOpen(true);
+              } else if (item.id === 'convert') {
+                setConvertTarget(lead);
+              } else if (item.id === 'archive') {
+                handleArchiveToggleWithUndo(lead);
+              }
+            }}
+          />
+        );
+      },
+    },
+  ];
+
   if (!canViewLeads) {
     return (
-      <div className="mx-auto mt-12 max-w-lg rounded-xl border border-rose-200 bg-white p-8 text-center shadow-sm">
-        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600">
-          <ShieldAlert className="h-6 w-6" />
-        </div>
-        <h1 className="text-lg font-bold text-slate-900">Access Restricted</h1>
-        <p className="mt-1.5 text-sm text-slate-600">
-          You do not have <span className="font-semibold">Leads: View</span>{' '}
+      <div className="mx-auto mt-12 max-w-lg rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+        <ShieldAlert className="mx-auto mb-3 h-7 w-7 text-[var(--status-lost)]" />
+        <h1 className="text-[16px] font-semibold text-[var(--text-primary)]">
+          Access Restricted
+        </h1>
+        <p className="mt-1.5 text-[13px] text-[var(--text-secondary)]">
+          You do not have <span className="font-medium">Leads: View</span>{' '}
           permission in {workspace.companyName}.
         </p>
       </div>
     );
   }
 
+  const savedViews: { id: SavedView; label: string; count: number }[] = [
+    { id: 'all', label: 'All', count: viewCounts.all },
+    { id: 'my', label: 'My leads', count: viewCounts.my },
+    { id: 'unassigned', label: 'Unassigned', count: viewCounts.unassigned },
+    { id: 'archived', label: 'Archived', count: viewCounts.archived },
+  ];
+
+  const activeFilterCount =
+    (statusFilter !== 'all' ? 1 : 0) +
+    (sourceFilter !== 'all' ? 1 : 0) +
+    (effectiveOwnerFilter !== 'all' ? 1 : 0);
+
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">
-            Leads Management
-          </h1>
-          <p className="text-sm text-slate-500">
-            Capture, qualify, and convert IT service inquiries ·{' '}
-            <span className="font-medium text-slate-700">
-              {histories.filter((h) => h.entityType === 'Lead').length}
-            </span>{' '}
-            append-only history events logged
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
+    <div className="space-y-4">
+      <PageHeader
+        title="Leads"
+        subtitle="Track every enquiry from first contact to qualified opportunity."
+        secondarySlot={
           <PermissionGate module="Leads" action="Export">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="md"
+              icon={<Download className="h-4 w-4" />}
               onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              <Download className="h-3.5 w-3.5" />
-              Export CSV
-            </button>
+              Export
+            </Button>
           </PermissionGate>
-
+        }
+        primaryAction={
           <PermissionGate module="Leads" action="Create">
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="md"
+              icon={<Plus className="h-4 w-4" />}
               onClick={() => {
                 setEditingLead(null);
                 setFormModalOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700"
             >
-              <Plus className="h-4 w-4" />
               New Lead
-            </button>
+            </Button>
           </PermissionGate>
-        </div>
-      </div>
+        }
+      />
 
-      {/* Filter Toolbar */}
-      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="relative lg:col-span-2">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <input
+      {/* Saved Views + Search + Filter Popover */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        {/* Saved View Pills */}
+        <div
+          role="tablist"
+          aria-label="Saved lead views"
+          className="inline-flex flex-wrap items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] p-1"
+        >
+          {savedViews.map((view) => {
+            const active = savedView === view.id;
+            return (
+              <button
+                key={view.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  setSavedView(view.id);
+                  setPage(1);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-[4px] px-2.5 py-1 text-[13px] font-medium transition-colors duration-[var(--duration-fast)] cursor-pointer ${
+                  active
+                    ? 'bg-[var(--accent-tint)] text-[var(--accent-text)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <span>{view.label}</span>
+                <span className="text-[11px] opacity-75 tabular-nums">
+                  {view.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Search + Single Filter Popover */}
+        <div className="flex items-center gap-2">
+          <div className="w-full sm:w-64">
+            <Input
               type="text"
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search name, company, email, service..."
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 py-1.5 pl-9 pr-3 text-xs text-slate-800 outline-none focus:border-indigo-500 focus:bg-white"
+              placeholder="Search leads..."
+              leftIcon={<Search className="h-4 w-4" />}
+              aria-label="Search leads"
             />
           </div>
 
-          <select
-            aria-label="Filter by Status"
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-indigo-500 focus:bg-white"
+          <PopoverMenu
+            open={filterMenuOpen}
+            onOpenChange={setFilterMenuOpen}
+            align="right"
+            widthClassName="w-72"
+            ariaLabel="Filter leads"
+            trigger={
+              <Button
+                variant="secondary"
+                size="md"
+                icon={<Filter className="h-4 w-4" />}
+              >
+                Filter
+                {activeFilterCount > 0 && (
+                  <span className="ml-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-semibold text-[var(--accent-foreground)] tabular-nums">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </Button>
+            }
           >
-            <option value="all">All Statuses</option>
-            <option value="New">New</option>
-            <option value="Contacted">Contacted</option>
-            <option value="Qualified">Qualified</option>
-            <option value="Proposal Sent">Proposal Sent</option>
-            <option value="Negotiation">Negotiation</option>
-            <option value="Won">Won</option>
-            <option value="Lost">Lost</option>
-            <option value="Converted">Converted Only</option>
-          </select>
+            <div className="space-y-3 p-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                  Status
+                </label>
+                <select
+                  aria-label="Filter by Status"
+                  value={statusFilter}
+                  onChange={(e) => {
+                    setStatusFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="h-8 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                >
+                  <option value="all">All Statuses</option>
+                  {LEAD_STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                  <option value="Converted">Converted Only</option>
+                </select>
+              </div>
 
-          <select
-            aria-label="Filter by Source"
-            value={sourceFilter}
-            onChange={(e) => {
-              setSourceFilter(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-indigo-500 focus:bg-white"
-          >
-            <option value="all">All Sources</option>
-            {workspace.leadSources.map((src) => (
-              <option key={src} value={src}>
-                {src}
-              </option>
-            ))}
-          </select>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                  Owner
+                </label>
+                <select
+                  aria-label="Filter by Owner"
+                  value={effectiveOwnerFilter}
+                  onChange={(e) => {
+                    setOwnerFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="h-8 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                >
+                  <option value="all">All Owners</option>
+                  {accessibleEmployees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.fullName}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <select
-            aria-label="Filter by Owner"
-            value={effectiveOwnerFilter}
-            onChange={(e) => {
-              setOwnerFilter(e.target.value);
-              setPage(1);
-            }}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-indigo-500 focus:bg-white"
-          >
-            <option value="all">Owners</option>
-            {accessibleEmployees.map((emp) => (
-              <option key={emp.id} value={emp.id}>
-                {emp.fullName}
-              </option>
-            ))}
-          </select>
-        </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                  Source
+                </label>
+                <select
+                  aria-label="Filter by Source"
+                  value={sourceFilter}
+                  onChange={(e) => {
+                    setSourceFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="h-8 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
+                >
+                  <option value="all">All Sources</option>
+                  {workspace.leadSources.map((src) => (
+                    <option key={src} value={src}>
+                      {src}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-        <div className="flex items-center justify-between pt-1">
-          <p className="text-xs text-slate-500">
-            Showing <span className="font-semibold text-slate-800">{filteredLeads.length}</span>{' '}
-            {showArchived ? 'archived' : 'active'} leads
-          </p>
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700">
-            <input
-              type="checkbox"
-              checked={showArchived}
-              onChange={(e) => {
-                setShowArchived(e.target.checked);
-                setPage(1);
-              }}
-              className="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600"
-            />
-            Show Archived Leads
-          </label>
+              {activeFilterCount > 0 && (
+                <div className="flex justify-end border-t border-[var(--border)] pt-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setStatusFilter('all');
+                      setOwnerFilter('all');
+                      setSourceFilter('all');
+                      setPage(1);
+                    }}
+                  >
+                    Reset filters
+                  </Button>
+                </div>
+              )}
+            </div>
+          </PopoverMenu>
         </div>
       </div>
 
-      {/* Leads Table */}
-      {filteredLeads.length === 0 ? (
+      {/* Removable Active Filter Chips */}
+      {activeFilterCount > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {statusFilter !== 'all' && (
+            <span className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-xs text-[var(--text-primary)]">
+              <span className="text-[var(--text-muted)]">Status:</span>
+              <span className="font-medium">{statusFilter}</span>
+              <button
+                type="button"
+                aria-label="Remove status filter"
+                onClick={() => {
+                  setStatusFilter('all');
+                  setPage(1);
+                }}
+                className="ml-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          )}
+          {effectiveOwnerFilter !== 'all' && (
+            <span className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-xs text-[var(--text-primary)]">
+              <span className="text-[var(--text-muted)]">Owner:</span>
+              <span className="font-medium">
+                {getEmployeeName(effectiveOwnerFilter)}
+              </span>
+              <button
+                type="button"
+                aria-label="Remove owner filter"
+                onClick={() => {
+                  setOwnerFilter('all');
+                  setPage(1);
+                }}
+                className="ml-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          )}
+          {sourceFilter !== 'all' && (
+            <span className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-xs text-[var(--text-primary)]">
+              <span className="text-[var(--text-muted)]">Source:</span>
+              <span className="font-medium">{sourceFilter}</span>
+              <button
+                type="button"
+                aria-label="Remove source filter"
+                onClick={() => {
+                  setSourceFilter('all');
+                  setPage(1);
+                }}
+                className="ml-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={clearAllFilters}
+            className="px-1.5 py-0.5 text-xs font-medium text-[var(--accent-text)] hover:underline cursor-pointer"
+          >
+            Clear all
+          </button>
+        </div>
+      )}
+
+      {/* Table / Skeleton / EmptyState */}
+      {!hydrated ? (
+        <TableSkeleton rows={6} columns={6} />
+      ) : filteredLeads.length === 0 ? (
         <EmptyState
-          title={`No ${showArchived ? 'archived' : 'active'} leads found`}
-          description="Try adjusting your search or filter criteria."
+          title="No leads match these filters."
+          description={
+            hasActiveFilters
+              ? 'Try clearing or adjusting your search and filter criteria.'
+              : savedView === 'archived'
+              ? 'Archived leads will appear here.'
+              : 'Add your first lead to start tracking enquiries.'
+          }
+          actionLabel={
+            hasActiveFilters
+              ? 'Clear filters'
+              : canCreateLeads && savedView !== 'archived'
+              ? 'Add lead'
+              : undefined
+          }
+          onAction={
+            hasActiveFilters
+              ? clearAllFilters
+              : canCreateLeads && savedView !== 'archived'
+              ? () => {
+                  setEditingLead(null);
+                  setFormModalOpen(true);
+                }
+              : undefined
+          }
+          actionVariant={hasActiveFilters ? 'secondary' : 'primary'}
         />
       ) : (
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-              <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-4 py-3">Lead & Company</th>
-                  <th className="px-4 py-3">Contact Info</th>
-                  <th className="px-4 py-3">Service Interested</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Assigned Owner</th>
-                  <th className="px-4 py-3">Updated</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {paginatedLeads.map((lead) => (
-                  <tr
-                    key={lead.id}
-                    className="transition-colors hover:bg-slate-50/70"
-                  >
-                    <td className="px-4 py-3.5">
-                      <Link
-                        href={`/leads/${lead.id}`}
-                        className="font-semibold text-indigo-700 hover:underline"
-                      >
-                        {lead.fullName}
-                      </Link>
-                      <p className="mt-0.5 text-[11px] text-slate-500">
-                        {lead.companyName ?? 'Individual'} · {lead.leadSource}
-                      </p>
-                    </td>
+        <div className="space-y-3">
+          <Table
+            data={paginatedLeads}
+            columns={columns}
+            rowKey={(lead) => lead.id}
+            selectedRowId={openLeadId}
+            onRowClick={(lead) => openLeadDrawer(lead.id)}
+            mobileRender={(lead) => (
+              <div className="space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-[14px] font-semibold text-[var(--text-primary)]">
+                      {lead.fullName}
+                    </p>
+                    <p className="truncate text-xs text-[var(--text-muted)]">
+                      {lead.companyName ?? 'Individual'} · {lead.leadSource}
+                    </p>
+                  </div>
+                  <StatusDot status={lead.leadStatus} />
+                </div>
+                <p className="truncate text-xs text-[var(--text-secondary)]">
+                  {lead.serviceInterested}
+                </p>
+                <div className="flex items-center justify-between text-xs text-[var(--text-muted)]">
+                  <span>{getEmployeeName(lead.assignedEmployeeId)}</span>
+                  <span className="tabular-nums">
+                    {formatRelativeTime(lead.updatedAt, workspace.timeZone, now)}
+                  </span>
+                </div>
+              </div>
+            )}
+          />
 
-                    <td className="px-4 py-3.5 text-slate-600">
-                      <p>{lead.emailAddress}</p>
-                      <p className="text-[11px] text-slate-400">
-                        {lead.phoneNumber ?? '—'}
-                      </p>
-                    </td>
-
-                    <td className="max-w-[200px] px-4 py-3.5 font-medium text-slate-700">
-                      <span className="line-clamp-2">
-                        {lead.serviceInterested}
-                      </span>
-                    </td>
-
-                    <td className="px-4 py-3.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <StatusBadge status={lead.leadStatus} />
-                        {lead.convertedAt && (
-                          <StatusBadge status="Converted" tone="emerald" />
-                        )}
-                        {lead.isArchived && <StatusBadge status="Archived" />}
-                      </div>
-                    </td>
-
-                    <td className="px-4 py-3.5">
-                      {canAssignLeads && !lead.isArchived ? (
-                        <select
-                          aria-label={`Assign ${lead.fullName}`}
-                          value={lead.assignedEmployeeId ?? ''}
-                          onChange={(e) =>
-                            handleReassignOwner(lead, e.target.value)
-                          }
-                          className="rounded border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 outline-none focus:border-indigo-500"
-                        >
-                          <option value="">Unassigned</option>
-                          {accessibleEmployees.map((emp) => (
-                            <option key={emp.id} value={emp.id}>
-                              {emp.fullName}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="text-slate-700">
-                          {getEmployeeName(lead.assignedEmployeeId)}
-                        </span>
-                      )}
-                    </td>
-
-                    <td className="px-4 py-3.5 text-slate-500">
-                      {formatRelativeTime(
-                        lead.updatedAt,
-                        workspace.timeZone,
-                        now
-                      )}
-                    </td>
-
-                    <td className="px-4 py-3.5 text-right">
-                      <div className="inline-flex items-center justify-end gap-1">
-                        <Link
-                          href={`/leads/${lead.id}`}
-                          title="View Lead 360°"
-                          className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-indigo-700"
-                        >
-                          <Eye className="h-4 w-4" />
-                        </Link>
-
-                        <PermissionGate module="Leads" action="Edit">
-                          <button
-                            type="button"
-                            title="Edit Lead"
-                            onClick={() => {
-                              setEditingLead(lead);
-                              setFormModalOpen(true);
-                            }}
-                            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-indigo-700"
-                          >
-                            <Edit3 className="h-4 w-4" />
-                          </button>
-                        </PermissionGate>
-
-                        <PermissionGate module="Leads" action="Delete">
-                          <button
-                            type="button"
-                            title={
-                              lead.isArchived ? 'Restore Lead' : 'Archive Lead'
-                            }
-                            onClick={() => setArchiveTarget(lead)}
-                            className={`rounded-lg p-1.5 hover:bg-slate-100 ${lead.isArchived
-                                ? 'text-emerald-600 hover:text-emerald-700'
-                                : 'text-amber-600 hover:text-amber-700'
-                              }`}
-                          >
-                            {lead.isArchived ? (
-                              <RotateCcw className="h-4 w-4" />
-                            ) : (
-                              <Archive className="h-4 w-4" />
-                            )}
-                          </button>
-                        </PermissionGate>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
           <Pagination
             page={safePage}
             pageSize={pageSize}
@@ -602,6 +1075,15 @@ export default function LeadsListPage() {
           />
         </div>
       )}
+
+      {/* Right-Side Detail Drawer (URL-synced ?lead=<id>) */}
+      <LeadDetailDrawer
+        lead={drawerLead}
+        open={Boolean(openLeadId)}
+        onClose={closeLeadDrawer}
+        assignableEmployees={accessibleEmployees}
+        now={now}
+      />
 
       {/* Create / Edit Modal */}
       {formModalOpen && (
@@ -617,17 +1099,25 @@ export default function LeadsListPage() {
         />
       )}
 
-      {/* Soft Archive / Restore Modal */}
-      {archiveTarget && (
-        <ArchiveConfirmModal
-          isOpen={Boolean(archiveTarget)}
-          onClose={() => setArchiveTarget(null)}
-          onConfirm={handleConfirmArchiveToggle}
-          entityType="Lead"
-          entityName={archiveTarget.fullName}
-          isCurrentlyArchived={archiveTarget.isArchived}
+      {/* Convert Modal from Row Action */}
+      {convertTarget && (
+        <ConvertLeadModal
+          isOpen={Boolean(convertTarget)}
+          onClose={() => setConvertTarget(null)}
+          lead={convertTarget}
+          existingCompanies={companies}
+          pipelines={pipelines}
+          onConvert={handleAtomicConvert}
         />
       )}
     </div>
+  );
+}
+
+export default function LeadsListPage() {
+  return (
+    <Suspense fallback={<TableSkeleton rows={6} columns={6} />}>
+      <LeadsListContent />
+    </Suspense>
   );
 }

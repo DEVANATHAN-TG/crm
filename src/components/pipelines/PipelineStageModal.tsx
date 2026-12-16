@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { PipelineStage, StageCategory } from '@/types/crm';
 import { useAppSelector } from '@/store/hooks';
+import { Button, Input, Select } from '@/components/ui';
 
 interface PipelineStageModalProps {
   isOpen: boolean;
@@ -58,90 +59,70 @@ export function PipelineStageModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-          <h2 className="text-base font-semibold text-slate-900">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4">
+      <div className="w-full max-w-md rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
+          <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
             {isEditing ? 'Edit Pipeline Stage' : 'Add Pipeline Stage'}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Close modal"
+            className="rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Stage Name <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              value={stageName}
-              onChange={(e) => setStageName(e.target.value)}
-              placeholder="e.g., Technical Architecture Review"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600"
+          <Input
+            label="Stage Name *"
+            type="text"
+            required
+            value={stageName}
+            onChange={(e) => setStageName(e.target.value)}
+            placeholder="e.g., Technical Architecture Review"
+          />
+
+          <div className="grid grid-cols-2 gap-4">
+            <Select
+              label="Category"
+              value={stageCategory}
+              onChange={(e) =>
+                setStageCategory(e.target.value as StageCategory)
+              }
+              options={[
+                { value: 'Open', label: 'Open' },
+                { value: 'Won', label: 'Won' },
+                { value: 'Lost', label: 'Lost' },
+              ]}
+            />
+
+            <Input
+              label="Win Probability (%)"
+              type="number"
+              min={0}
+              max={100}
+              disabled={stageCategory !== 'Open'}
+              value={
+                stageCategory === 'Won'
+                  ? '100'
+                  : stageCategory === 'Lost'
+                  ? '0'
+                  : probability
+              }
+              onChange={(e) => setProbability(e.target.value)}
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Category
-              </label>
-              <select
-                value={stageCategory}
-                onChange={(e) =>
-                  setStageCategory(e.target.value as StageCategory)
-                }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600"
-              >
-                <option value="Open">Open</option>
-                <option value="Won">Won</option>
-                <option value="Lost">Lost</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Win Probability (%)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                disabled={stageCategory !== 'Open'}
-                value={
-                  stageCategory === 'Won'
-                    ? '100'
-                    : stageCategory === 'Lost'
-                    ? '0'
-                    : probability
-                }
-                onChange={(e) => setProbability(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 disabled:bg-slate-100"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
+            <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-            >
+            </Button>
+            <Button type="submit" variant="primary">
               {isEditing ? 'Save Stage' : 'Add Stage'}
-            </button>
+            </Button>
           </div>
         </form>
       </div>

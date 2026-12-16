@@ -49,21 +49,21 @@ export function RevenuePipelineTab({
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Monthly Won vs Open Pipeline (ComposedChart: Bar + Area) */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-6">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5 lg:col-span-6">
           <div className="mb-4">
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
               Monthly Won vs. Open Pipeline
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[var(--text-secondary)]">
               Closed-won revenue vs. active open pipeline by month ({currencyCode})
             </p>
           </div>
 
           <div className="h-80 w-full min-w-0">
             {!isClient ? (
-              <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />
+              <div className="h-full w-full animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-subtle)]" />
             ) : revenueTrend.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-xs text-slate-500">
+              <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
                 No revenue trend data for the current filters.
               </div>
             ) : (
@@ -80,17 +80,17 @@ export function RevenuePipelineTab({
                       x2="0"
                       y2="1"
                     >
-                      <stop offset="5%" stopColor="#4f46e5" stopOpacity={0.28} />
-                      <stop offset="95%" stopColor="#4f46e5" stopOpacity={0.03} />
+                      <stop offset="5%" stopColor="var(--chart-1)" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="var(--chart-1)" stopOpacity={0.03} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis
                     dataKey="label"
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   />
                   <YAxis
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                     tickFormatter={(v: number) =>
                       formatCurrency(v, currencyCode, true)
                     }
@@ -101,8 +101,11 @@ export function RevenuePipelineTab({
                       name === 'wonValue' ? 'Won Revenue' : 'Open Pipeline',
                     ]}
                     contentStyle={{
-                      borderRadius: '0.5rem',
-                      borderColor: '#e2e8f0',
+                      backgroundColor: 'var(--surface)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius-md)',
+                      boxShadow: 'var(--shadow-popover)',
+                      color: 'var(--text-primary)',
                       fontSize: '12px',
                     }}
                   />
@@ -116,14 +119,14 @@ export function RevenuePipelineTab({
                     type="monotone"
                     dataKey="openValue"
                     name="openValue"
-                    stroke="#4f46e5"
+                    stroke="var(--chart-1)"
                     strokeWidth={2}
                     fill="url(#reportOpenPipelineFill)"
                   />
                   <Bar
                     dataKey="wonValue"
                     name="wonValue"
-                    fill="#10b981"
+                    fill="var(--chart-5)"
                     radius={[4, 4, 0, 0]}
                     barSize={24}
                   />
@@ -134,21 +137,21 @@ export function RevenuePipelineTab({
         </div>
 
         {/* Pipeline Stage Conversion & Value Breakdown (Horizontal BarChart) */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-6">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5 lg:col-span-6">
           <div className="mb-4">
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
               Pipeline Stage Value &amp; Weighted Forecast
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[var(--text-secondary)]">
               Total vs. probability-weighted value across stages ({currencyCode})
             </p>
           </div>
 
           <div className="h-80 w-full min-w-0">
             {!isClient ? (
-              <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />
+              <div className="h-full w-full animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-subtle)]" />
             ) : stageBreakdown.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-xs text-slate-500">
+              <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
                 No pipeline stage data for the current filters.
               </div>
             ) : (
@@ -158,10 +161,10 @@ export function RevenuePipelineTab({
                   layout="vertical"
                   margin={{ top: 8, right: 16, left: 8, bottom: 8 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis
                     type="number"
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                     tickFormatter={(v: number) =>
                       formatCurrency(v, currencyCode, true)
                     }
@@ -170,7 +173,7 @@ export function RevenuePipelineTab({
                     type="category"
                     dataKey="stageName"
                     width={120}
-                    tick={{ fontSize: 11, fill: '#475569' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-secondary)' }}
                   />
                   <Tooltip
                     formatter={(value, name) => {
@@ -196,8 +199,11 @@ export function RevenuePipelineTab({
                         : String(label);
                     }}
                     contentStyle={{
-                      borderRadius: '0.5rem',
-                      borderColor: '#e2e8f0',
+                      backgroundColor: 'var(--surface)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius-md)',
+                      boxShadow: 'var(--shadow-popover)',
+                      color: 'var(--text-primary)',
                       fontSize: '12px',
                     }}
                   />
@@ -210,14 +216,14 @@ export function RevenuePipelineTab({
                   <Bar
                     dataKey="totalValue"
                     name="totalValue"
-                    fill="#4f46e5"
+                    fill="var(--chart-1)"
                     radius={[0, 4, 4, 0]}
                     barSize={12}
                   />
                   <Bar
                     dataKey="weightedValue"
                     name="weightedValue"
-                    fill="#0ea5e9"
+                    fill="var(--chart-2)"
                     radius={[0, 4, 4, 0]}
                     barSize={12}
                   />
@@ -229,15 +235,15 @@ export function RevenuePipelineTab({
       </div>
 
       {/* Stage Breakdown Table */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-200 px-5 py-3.5">
-          <h3 className="text-sm font-semibold text-slate-900">
+      <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
+        <div className="border-b border-[var(--border)] px-5 py-3.5">
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">
             Stage Conversion &amp; Value Breakdown
           </h3>
         </div>
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
+          <table className="min-w-full divide-y divide-[var(--border)] text-sm">
+            <thead className="bg-[var(--surface-subtle)] text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
               <tr>
                 <th className="px-5 py-3 text-left">Pipeline Stage</th>
                 <th className="px-5 py-3 text-right">Deals</th>
@@ -245,29 +251,29 @@ export function RevenuePipelineTab({
                 <th className="px-5 py-3 text-right">Weighted Value</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
+            <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
               {stageBreakdown.length === 0 ? (
                 <tr>
                   <td
                     colSpan={4}
-                    className="px-5 py-8 text-center text-xs text-slate-500"
+                    className="px-5 py-8 text-center text-xs text-[var(--text-muted)]"
                   >
                     No pipeline stages match the current filters.
                   </td>
                 </tr>
               ) : (
                 stageBreakdown.map((row) => (
-                  <tr key={row.stageName} className="hover:bg-slate-50">
-                    <td className="px-5 py-3 font-medium text-slate-900">
+                  <tr key={row.stageName} className="hover:bg-[var(--surface-subtle)]">
+                    <td className="px-5 py-3 font-medium text-[var(--text-primary)]">
                       {row.stageName}
                     </td>
-                    <td className="px-5 py-3 text-right text-slate-700">
+                    <td className="px-5 py-3 text-right text-[var(--text-secondary)]">
                       {row.dealCount}
                     </td>
-                    <td className="px-5 py-3 text-right font-medium text-slate-900">
+                    <td className="px-5 py-3 text-right font-medium text-[var(--text-primary)]">
                       {formatCurrency(row.totalValue, currencyCode)}
                     </td>
-                    <td className="px-5 py-3 text-right text-indigo-700">
+                    <td className="px-5 py-3 text-right text-[var(--accent)]">
                       {formatCurrency(row.weightedValue, currencyCode)}
                     </td>
                   </tr>
@@ -275,14 +281,14 @@ export function RevenuePipelineTab({
               )}
             </tbody>
             {stageBreakdown.length > 0 && (
-              <tfoot className="border-t border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800">
+              <tfoot className="border-t border-[var(--border)] bg-[var(--surface-subtle)] text-xs font-semibold text-[var(--text-primary)]">
                 <tr>
                   <td className="px-5 py-3">Total</td>
                   <td className="px-5 py-3 text-right">{totalDeals}</td>
                   <td className="px-5 py-3 text-right">
                     {formatCurrency(totalStageValue, currencyCode)}
                   </td>
-                  <td className="px-5 py-3 text-right text-indigo-700">
+                  <td className="px-5 py-3 text-right text-[var(--accent)]">
                     {formatCurrency(totalWeightedValue, currencyCode)}
                   </td>
                 </tr>

@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import { CustomerInteraction } from '@/types/crm';
 import { useAppSelector } from '@/store/hooks';
 import { selectCurrentUser } from '@/store/rbac';
+import { Button, Select, Textarea } from '@/components/ui';
 
 interface InteractionModalProps {
   isOpen: boolean;
@@ -67,15 +68,20 @@ export function InteractionModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="w-full max-w-lg rounded-xl border border-slate-200 bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Log Customer Interaction"
+    >
+      <div className="w-full max-w-lg rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-base font-semibold text-[var(--text-primary)]">
               Log Customer Interaction
             </h2>
             {entityLabel && (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[var(--text-secondary)]">
                 {entityType}: {entityLabel}
               </p>
             )}
@@ -83,7 +89,8 @@ export function InteractionModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Close modal"
+            className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -91,75 +98,43 @@ export function InteractionModal({
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
           <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Channel
-              </label>
-              <select
-                value={channel}
-                onChange={(e) =>
-                  setChannel(e.target.value as CustomerInteraction['channel'])
-                }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              >
-                {CHANNELS.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              label="Channel"
+              value={channel}
+              onChange={(e) =>
+                setChannel(e.target.value as CustomerInteraction['channel'])
+              }
+              options={CHANNELS.map((c) => ({ value: c, label: c }))}
+            />
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Direction
-              </label>
-              <select
-                value={direction}
-                onChange={(e) =>
-                  setDirection(
-                    e.target.value as CustomerInteraction['direction']
-                  )
-                }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              >
-                {DIRECTIONS.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Interaction Summary <span className="text-rose-500">*</span>
-            </label>
-            <textarea
-              required
-              rows={4}
-              value={summary}
-              onChange={(e) => setSummary(e.target.value)}
-              placeholder="Summarize key discussion points, client requirements, or next steps..."
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
+            <Select
+              label="Direction"
+              value={direction}
+              onChange={(e) =>
+                setDirection(
+                  e.target.value as CustomerInteraction['direction']
+                )
+              }
+              options={DIRECTIONS.map((d) => ({ value: d, label: d }))}
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
+          <Textarea
+            label="Interaction Summary"
+            required
+            rows={4}
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+            placeholder="Summarize key discussion points, client requirements, or next steps..."
+          />
+
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
+            <Button type="button" variant="secondary" size="sm" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-            >
+            </Button>
+            <Button type="submit" variant="primary" size="sm">
               Save Interaction
-            </button>
+            </Button>
           </div>
         </form>
       </div>

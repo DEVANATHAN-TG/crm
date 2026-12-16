@@ -18,7 +18,15 @@ import {
   selectCurrentUser,
 } from '@/store/rbac';
 import { isNotificationActive } from '@/store/slices/notificationSlice';
-import { StatusBadge } from '@/components/shared/StatusBadge';
+import {
+  Input,
+  Select,
+  StatusDot,
+  StatusDotTone,
+  Table,
+  TableColumn,
+} from '@/components/ui';
+import { EmptyState } from '@/components/shared/EmptyState';
 import { Pagination } from '@/components/shared/Pagination';
 import { formatDateTime } from '@/lib/formatters';
 import { ModuleKey, SecurityAuditLog } from '@/types/crm';
@@ -39,15 +47,15 @@ interface ExplorerTimelineEvent {
   id: string;
   timestamp: string;
   source:
-  | 'Security Audit'
-  | 'Entity History'
-  | 'Task Activity'
-  | 'Customer Interaction'
-  | 'Active Alert (180d)';
+    | 'Security Audit'
+    | 'Entity History'
+    | 'Task Activity'
+    | 'Customer Interaction'
+    | 'Active Alert (180d)';
   title: string;
   actorName: string;
   details: string;
-  tone: 'indigo' | 'purple' | 'emerald' | 'amber' | 'rose' | 'sky' | 'slate';
+  tone: StatusDotTone;
 }
 
 const ACTION_CATEGORIES: { value: AuditActionCategory; label: string }[] = [
@@ -111,22 +119,22 @@ export function getAuditActionCategory(
 
 function getActionTone(
   category: Exclude<AuditActionCategory, 'All'>
-): 'indigo' | 'purple' | 'emerald' | 'amber' | 'rose' | 'sky' | 'slate' {
+): StatusDotTone {
   switch (category) {
     case 'Auth':
-      return 'sky';
+      return 'new';
     case 'PermissionChange':
-      return 'purple';
+      return 'negotiation';
     case 'LeadConversion':
-      return 'emerald';
+      return 'won';
     case 'DealOutcome':
-      return 'amber';
+      return 'proposal';
     case 'ArchiveRestore':
-      return 'rose';
+      return 'lost';
     case 'Export':
-      return 'slate';
+      return 'muted';
     case 'ConfigUpdate':
-      return 'indigo';
+      return 'qualified';
   }
 }
 
@@ -172,7 +180,6 @@ export function SecurityAuditLogsTab() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
 
-  // Explorer state (Section 3.10.7)
   const [entityType, setEntityType] = useState<ExplorerEntityType>('Lead');
   const [selectedRecordId, setSelectedRecordId] = useState<string>('');
 
@@ -228,7 +235,8 @@ export function SecurityAuditLogsTab() {
     });
   }, [
     auditLogs,
-    permissions,
+    permissions.isWorkspaceOwner,
+    canViewAuditAuthority,
     currentUser.id,
     subordinateIds,
     categoryFilter,
@@ -315,6 +323,7 @@ export function SecurityAuditLogsTab() {
     permissions,
     currentUser.id,
     reportingHierarchy,
+    canViewAuditAuthority,
     subordinateIds,
   ]);
 
@@ -330,7 +339,6 @@ export function SecurityAuditLogsTab() {
     const actorName = (id?: string) =>
       (id ? employeeMap.get(id)?.fullName : undefined) ?? id ?? 'System';
 
-    // 1. Security Audit Logs (scoped to self & subordinates unless Admin/Audit Authority)
     for (const log of auditLogs) {
       const hasLogAccess =
         permissions.isWorkspaceOwner ||
@@ -349,11 +357,10 @@ export function SecurityAuditLogsTab() {
         title: log.action,
         actorName: actorName(log.actorId),
         details: formatSummaryDetails(log),
-        tone: 'purple',
+        tone: 'negotiation',
       });
     }
 
-    // 2. Entity Histories
     for (const hist of histories) {
       const matches =
         (entityType !== 'Employee' &&
@@ -371,11 +378,10 @@ export function SecurityAuditLogsTab() {
           hist.previousValue && hist.newValue
             ? `${hist.previousValue} → ${hist.newValue}`
             : hist.newValue ?? hist.previousValue ?? '—',
-        tone: 'indigo',
+        tone: 'qualified',
       });
     }
 
-    // 3. Tasks & Permanent lastReminderSentAt
     for (const task of tasks) {
       const matches =
         (entityType !== 'Employee' &&
@@ -392,7 +398,7 @@ export function SecurityAuditLogsTab() {
         title: `Task Scheduled: ${task.taskTitle}`,
         actorName: actorName(task.assignedEmployeeId),
         details: `Priority: ${task.priority} · Status: ${task.status}`,
-        tone: 'sky',
+        tone: 'new',
       });
 
       if (task.lastReminderSentAt) {
@@ -404,7 +410,7 @@ export function SecurityAuditLogsTab() {
           actorName: 'Reminder Scheduler',
           details:
             'Permanent lastReminderSentAt trace (survives 180-day notification expiry)',
-          tone: 'amber',
+          tone: 'proposal',
         });
       }
 
@@ -416,12 +422,11 @@ export function SecurityAuditLogsTab() {
           title: `Task Completed: ${task.taskTitle}`,
           actorName: actorName(task.assignedEmployeeId),
           details: task.description ?? 'Marked Completed',
-          tone: 'emerald',
+          tone: 'won',
         });
       }
     }
 
-    // 4. Customer Interactions
     for (const inter of interactions) {
       const matches =
         (entityType === 'Lead' &&
@@ -440,11 +445,10 @@ export function SecurityAuditLogsTab() {
         title: `${inter.channel} (${inter.direction})`,
         actorName: actorName(inter.performedBy),
         details: inter.summary,
-        tone: 'emerald',
+        tone: 'won',
       });
     }
 
-    // 5. Active Alert State (180-day TTL window)
     if (entityType === 'Employee') {
       for (const notif of notifications) {
         if (
@@ -458,7 +462,7 @@ export function SecurityAuditLogsTab() {
             title: notif.title,
             actorName: notif.isRead ? 'Read' : 'Unread',
             details: notif.message,
-            tone: notif.isCritical ? 'rose' : 'slate',
+            tone: notif.isCritical ? 'lost' : 'muted',
           });
         }
       }
@@ -479,179 +483,232 @@ export function SecurityAuditLogsTab() {
     notifications,
     now,
     employeeMap,
-    permissions,
+    permissions.isWorkspaceOwner,
+    canViewAuditAuthority,
     currentUser.id,
     subordinateIds,
   ]);
 
+  const auditColumns: TableColumn<SecurityAuditLog>[] = [
+    {
+      key: 'timestamp',
+      header: 'Timestamp',
+      render: (log) => (
+        <span className="whitespace-nowrap text-xs text-[var(--text-secondary)] tabular-nums">
+          {formatDateTime(log.createdAt, workspace.timeZone)}
+        </span>
+      ),
+    },
+    {
+      key: 'actor',
+      header: 'Actor',
+      render: (log) => {
+        const actor = employeeMap.get(log.actorId);
+        return (
+          <div className="flex items-center gap-2">
+            <Shield className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+            <div>
+              <div className="text-xs font-semibold text-[var(--text-primary)]">
+                {actor?.fullName ?? log.actorId}
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                {actor?.email ?? log.actorId}
+              </div>
+            </div>
+          </div>
+        );
+      },
+    },
+    {
+      key: 'action',
+      header: 'Action',
+      render: (log) => {
+        const category = getAuditActionCategory(log.action);
+        const tone = getActionTone(category);
+        return (
+          <div className="flex flex-col items-start gap-0.5">
+            <StatusDot status={log.action} tone={tone} />
+            <span className="text-[11px] text-[var(--text-muted)]">
+              {category}
+            </span>
+          </div>
+        );
+      },
+    },
+    {
+      key: 'target',
+      header: 'Target Record',
+      render: (log) => (
+        <div className="whitespace-nowrap text-xs">
+          <span className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[var(--text-primary)]">
+            {log.targetCollection}
+          </span>
+          <span className="mx-1 text-[var(--text-muted)]">/</span>
+          <span className="font-mono text-[var(--text-secondary)]">
+            {log.targetId}
+          </span>
+        </div>
+      ),
+    },
+    {
+      key: 'details',
+      header: 'Summary Details',
+      render: (log) => (
+        <span className="block max-w-md truncate text-xs text-[var(--text-secondary)]">
+          {formatSummaryDetails(log)}
+        </span>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-5">
       {/* Unified Filter & Mode Toolbar */}
-      <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="space-y-4 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
-              <button
-                type="button"
-                onClick={() => setViewMode('ledger')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  viewMode === 'ledger'
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Lock className="h-3.5 w-3.5" />
-                Security Audit
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('explorer')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                  viewMode === 'explorer'
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Activity className="h-3.5 w-3.5" />
-                Activity Explorer
-              </button>
-            </div>
-
-            {viewMode === 'ledger' && (
-              <span className="text-xs font-medium text-slate-500">
-                Showing {filteredLogs.length} of {auditLogs.length} entries
-              </span>
-            )}
+          <div className="inline-flex rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('ledger')}
+              className={`inline-flex items-center gap-1.5 rounded-[4px] px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                viewMode === 'ledger'
+                  ? 'bg-[var(--accent-tint)] text-[var(--accent)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Lock className="h-3.5 w-3.5" />
+              Security Audit
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('explorer')}
+              className={`inline-flex items-center gap-1.5 rounded-[4px] px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                viewMode === 'explorer'
+                  ? 'bg-[var(--accent-tint)] text-[var(--accent)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              <Activity className="h-3.5 w-3.5" />
+              Activity Explorer
+            </button>
           </div>
+
+          {viewMode === 'ledger' && (
+            <span className="text-xs font-medium text-[var(--text-muted)] tabular-nums">
+              Showing {filteredLogs.length} of {auditLogs.length} entries
+            </span>
+          )}
         </div>
 
         {viewMode === 'explorer' ? (
-          <div className="flex flex-wrap items-end gap-3 border-t border-slate-100 pt-3">
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Entity Type
-              </label>
-              <select
-                aria-label="Audit Explorer Entity Type"
-                value={entityType}
-                onChange={(e) => {
-                  setEntityType(e.target.value as ExplorerEntityType);
-                  setSelectedRecordId('');
-                }}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
-              >
-                <option value="Lead">Lead</option>
-                <option value="Employee">Employee</option>
-                <option value="Company">Company</option>
-                <option value="Deal">Deal</option>
-              </select>
-            </div>
+          <div className="flex flex-wrap items-end gap-3 border-t border-[var(--border)] pt-3">
+            <Select
+              aria-label="Audit Explorer Entity Type"
+              label="Entity Type"
+              value={entityType}
+              onChange={(e) => {
+                setEntityType(e.target.value as ExplorerEntityType);
+                setSelectedRecordId('');
+              }}
+              options={[
+                { value: 'Lead', label: 'Lead' },
+                { value: 'Employee', label: 'Employee' },
+                { value: 'Company', label: 'Company' },
+                { value: 'Deal', label: 'Deal' },
+              ]}
+              wrapperClassName="w-40"
+            />
 
             {canUseExplorer && (
-              <div className="min-w-[260px] flex-1">
-                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  Scoped {entityType} Record
-                </label>
-                <select
-                  aria-label="Select Entity Record"
-                  value={effectiveRecordId}
-                  onChange={(e) => setSelectedRecordId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
-                >
-                  {explorerRecords.length === 0 ? (
-                    <option value="">No accessible records</option>
-                  ) : (
-                    explorerRecords.map((rec) => (
-                      <option key={rec.id} value={rec.id}>
-                        {rec.label}
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
+              <Select
+                aria-label="Select Entity Record"
+                label={`Scoped ${entityType} Record`}
+                value={effectiveRecordId}
+                onChange={(e) => setSelectedRecordId(e.target.value)}
+                options={
+                  explorerRecords.length === 0
+                    ? [{ value: '', label: 'No accessible records' }]
+                    : explorerRecords.map((rec) => ({
+                        value: rec.id,
+                        label: rec.label,
+                      }))
+                }
+                wrapperClassName="min-w-[260px] flex-1"
+              />
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-3 border-t border-slate-100 pt-3 sm:grid-cols-3">
-            <div className="relative sm:col-span-2">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setPage(1);
-                }}
-                placeholder="Search by actor, action, collection, record ID, or change details..."
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:outline-none"
-              />
-            </div>
+          <div className="grid grid-cols-1 gap-3 border-t border-[var(--border)] pt-3 sm:grid-cols-3">
+            <Input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search actor, action, collection, record ID..."
+              leftIcon={<Search className="h-4 w-4" />}
+              wrapperClassName="sm:col-span-2"
+            />
 
-            <div>
-              <select
-                aria-label="Filter by Action Category"
-                value={categoryFilter}
-                onChange={(e) => {
-                  setCategoryFilter(e.target.value as AuditActionCategory);
-                  setPage(1);
-                }}
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 focus:border-indigo-500 focus:bg-white focus:outline-none"
-              >
-                {ACTION_CATEGORIES.map((cat) => (
-                  <option key={cat.value} value={cat.value}>
-                    {cat.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              aria-label="Filter by Action Category"
+              value={categoryFilter}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value as AuditActionCategory);
+                setPage(1);
+              }}
+              options={ACTION_CATEGORIES}
+            />
           </div>
         )}
       </div>
 
       {viewMode === 'explorer' ? (
         <div className="space-y-4">
-
           {!canUseExplorer ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-6 text-center text-xs text-slate-600 shadow-sm">
+            <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-6 text-center text-xs text-[var(--text-secondary)]">
               You do not have <strong>{explorerModule}: View</strong> permission
               to inspect {entityType} records.
             </div>
           ) : explorerTimeline.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-10 text-center text-xs text-slate-500 shadow-sm">
+            <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-10 text-center text-xs text-[var(--text-muted)]">
               No unified activity events recorded for this {entityType}.
             </div>
           ) : (
-            <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <Activity className="h-4 w-4 text-indigo-600" />
+            <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+              <div className="mb-4 flex items-center justify-between border-b border-[var(--border)] pb-3">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+                  <Activity className="h-4 w-4 text-[var(--accent)]" />
                   Unified Chronological Timeline ({explorerTimeline.length}{' '}
                   events)
                 </h3>
-                <span className="text-xs text-slate-500">
+                <span className="text-xs text-[var(--text-muted)]">
                   Rendered in {workspace.timeZone}
                 </span>
               </div>
 
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-[var(--border)]">
                 {explorerTimeline.map((evt) => (
                   <div
                     key={evt.id}
                     className="flex flex-col gap-1.5 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between"
                   >
                     <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <StatusBadge status={evt.source} tone={evt.tone} />
-                        <span className="text-xs font-semibold text-slate-900">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <StatusDot status={evt.source} tone={evt.tone} />
+                        <span className="text-xs font-semibold text-[var(--text-primary)]">
                           {evt.title}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-600">{evt.details}</p>
-                      <p className="text-[11px] text-slate-400">
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        {evt.details}
+                      </p>
+                      <p className="text-[11px] text-[var(--text-muted)]">
                         Actor: {evt.actorName}
                       </p>
                     </div>
-                    <span className="shrink-0 text-[11px] text-slate-500">
+                    <span className="shrink-0 text-[11px] text-[var(--text-muted)] tabular-nums">
                       {formatDateTime(evt.timestamp, workspace.timeZone)}
                     </span>
                   </div>
@@ -661,106 +718,35 @@ export function SecurityAuditLogsTab() {
           )}
         </div>
       ) : (
-        <>
-          {/* Audit Logs Table */}
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-            {paginatedLogs.length === 0 ? (
-              <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-                  <FileText className="h-5 w-5" />
-                </div>
-                <p className="mt-3 text-sm font-medium text-slate-900">
-                  No matching audit logs
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Adjust your search query or action category.
-                </p>
-              </div>
-            ) : (
-              <>
-                <div className="overflow-x-auto">
-                  <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                    <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      <tr>
-                        <th className="whitespace-nowrap px-4 py-3">
-                          Timestamp
-                        </th>
-                        <th className="whitespace-nowrap px-4 py-3">Actor</th>
-                        <th className="whitespace-nowrap px-4 py-3">Action</th>
-                        <th className="whitespace-nowrap px-4 py-3">
-                          Target Collection &amp; Record ID
-                        </th>
-                        <th className="px-4 py-3">Summary Details</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 bg-white">
-                      {paginatedLogs.map((log) => {
-                        const actor = employeeMap.get(log.actorId);
-                        const category = getAuditActionCategory(log.action);
-                        const tone = getActionTone(category);
-
-                        return (
-                          <tr
-                            key={log.id}
-                            className="transition-colors hover:bg-slate-50/70"
-                          >
-                            <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-600">
-                              {formatDateTime(log.createdAt, workspace.timeZone)}
-                            </td>
-                            <td className="whitespace-nowrap px-4 py-3.5">
-                              <div className="flex items-center gap-2">
-                                <Shield className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                                <div>
-                                  <div className="text-xs font-semibold text-slate-900">
-                                    {actor?.fullName ?? log.actorId}
-                                  </div>
-                                  <div className="text-[11px] text-slate-500">
-                                    {actor?.email ?? log.actorId}
-                                  </div>
-                                </div>
-                              </div>
-                            </td>
-                            <td className="whitespace-nowrap px-4 py-3.5">
-                              <div className="flex flex-col items-start gap-1">
-                                <StatusBadge status={log.action} tone={tone} />
-                                <span className="text-[11px] text-slate-400">
-                                  {category}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="whitespace-nowrap px-4 py-3.5 text-xs">
-                              <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-slate-700">
-                                {log.targetCollection}
-                              </span>
-                              <span className="mx-1 text-slate-400">/</span>
-                              <span className="font-mono text-slate-600">
-                                {log.targetId}
-                              </span>
-                            </td>
-                            <td className="max-w-md px-4 py-3.5 text-xs leading-relaxed text-slate-700">
-                              {formatSummaryDetails(log)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                <Pagination
-                  page={safePage}
-                  pageSize={pageSize}
-                  totalItems={filteredLogs.length}
-                  onPageChange={setPage}
-                  onPageSizeChange={(next) => {
-                    setPageSize(next);
-                    setPage(1);
-                  }}
-                  pageSizeOptions={[10, 25, 50, 100]}
-                />
-              </>
-            )}
-          </div>
-        </>
+        <div className="space-y-3">
+          <Table
+            data={paginatedLogs}
+            columns={auditColumns}
+            rowKey={(log) => log.id}
+            emptyState={
+              <EmptyState
+                icon={FileText}
+                title="No matching audit logs"
+                description="Adjust your search query or action category."
+              />
+            }
+          />
+          {paginatedLogs.length > 0 && (
+            <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
+              <Pagination
+                page={safePage}
+                pageSize={pageSize}
+                totalItems={filteredLogs.length}
+                onPageChange={setPage}
+                onPageSizeChange={(next) => {
+                  setPageSize(next);
+                  setPage(1);
+                }}
+                pageSizeOptions={[10, 25, 50, 100]}
+              />
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

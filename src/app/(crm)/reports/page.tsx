@@ -3,13 +3,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
   Download,
   FileSpreadsheet,
-  Filter,
   RotateCcw,
   ShieldAlert,
 } from 'lucide-react';
+import { PageHeader } from '@/components/layout/PageHeader';
+import {
+  Button,
+  ChartSkeleton,
+  Input,
+  Select,
+  TableSkeleton,
+  useToast,
+} from '@/components/ui';
+import { EmptyState } from '@/components/shared/EmptyState';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import {
   canAccessRecord,
@@ -56,6 +64,7 @@ function toLocalYmd(date: Date): string {
 
 export default function ReportsPage() {
   const dispatch = useAppDispatch();
+  const { toast } = useToast();
   const workspace = useAppSelector((s) => s.workspace.workspace);
   const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
@@ -100,7 +109,25 @@ export default function ReportsPage() {
   const [serviceProductFilter, setServiceProductFilter] =
     useState<string>('all');
   const [exportFormat, setExportFormat] = useState<'XLSX' | 'PDF'>('XLSX');
-  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [isFilterTransitioning, setIsFilterTransitioning] = useState(true);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setIsFilterTransitioning(false), 180);
+    return () => clearTimeout(timer);
+  }, [
+    reportType,
+    dateFrom,
+    dateTo,
+    employeeId,
+    leadSourceFilter,
+    leadStatusFilter,
+    dealStageId,
+    serviceProductFilter,
+  ]);
+
+  const triggerFilterTransition = () => {
+    setIsFilterTransitioning(true);
+  };
 
   const dateValidationError =
     Boolean(dateFrom && dateTo && dateFrom > dateTo)
@@ -691,9 +718,11 @@ export default function ReportsPage() {
       })
     );
 
-    setExportNotice(
-      `Exported ${reportTable.title} as ${exportFormat} (${reportTable.rows.length} rows).`
-    );
+    toast({
+      title: `Exported ${reportTable.title}`,
+      description: `${reportTable.rows.length} rows exported as ${exportFormat}.`,
+      variant: 'success',
+    });
   };
 
   const showLeadFilters =
@@ -705,6 +734,7 @@ export default function ReportsPage() {
     reportType === 'Sales';
 
   const handleReportTypeChange = (nextType: ReportCategory) => {
+    triggerFilterTransition();
     setReportType(nextType);
     setLeadSourceFilter('all');
     setLeadStatusFilter('all');
@@ -714,12 +744,12 @@ export default function ReportsPage() {
 
   if (!canViewReports) {
     return (
-      <div className="mx-auto mt-12 max-w-lg rounded-xl border border-rose-200 bg-white p-8 text-center shadow-sm">
-        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600">
-          <ShieldAlert className="h-6 w-6" />
+      <div className="mx-auto mt-12 max-w-lg rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+        <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface-subtle)] text-[var(--status-lost)]">
+          <ShieldAlert className="h-5 w-5" />
         </div>
-        <h1 className="text-lg font-bold text-slate-900">Access Restricted</h1>
-        <p className="mt-1.5 text-sm text-slate-600">
+        <h1 className="text-base font-semibold text-[var(--text-primary)]">Access Restricted</h1>
+        <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
           You do not have <span className="font-semibold">Reports: View</span>{' '}
           permission in {workspace.companyName}. Contact your Workspace Owner to
           request access.
@@ -729,140 +759,87 @@ export default function ReportsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">
-            Reports &amp; Analysis
-          </h1>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Generates live, permission-scoped reports across six CRM reporting
-            categories.
-          </p>
-        </div>
-
-        {canExportReports && (
-          <div className="flex items-center gap-2">
-            <select
+    <div className="space-y-5">
+      <PageHeader
+        title="Reports"
+        subtitle="Generate live, permission-scoped reports across CRM categories."
+        actionLabel={canExportReports ? `Export ${exportFormat}` : undefined}
+        actionIcon={canExportReports ? <Download className="h-3.5 w-3.5" /> : undefined}
+        onAction={canExportReports ? handleExport : undefined}
+        secondarySlot={
+          canExportReports ? (
+            <Select
               aria-label="Export Format"
               value={exportFormat}
               onChange={(e) =>
                 setExportFormat(e.target.value as 'XLSX' | 'PDF')
               }
-              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs outline-none focus:border-indigo-500"
+              wrapperClassName="w-24"
             >
               <option value="XLSX">XLSX</option>
               <option value="PDF">PDF</option>
-            </select>
-            <button
-              type="button"
-              onClick={handleExport}
-              disabled={Boolean(dateValidationError)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Export {exportFormat}
-            </button>
-          </div>
-        )}
-      </div>
+            </Select>
+          ) : null
+        }
+      />
 
-      {exportNotice && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-            <span>{exportNotice}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setExportNotice(null)}
-            className="font-semibold underline"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* Report Filters & Export Controls */}
-      <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-center justify-between">
-          <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-            <Filter className="h-3.5 w-3.5" />
-            Report Filters
-          </span>
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-          >
-            <RotateCcw className="h-3 w-3" />
-            Reset Filters
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {/* 1. Report Type (Required) */}
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Report Type <span className="text-rose-500">*</span>
-            </label>
-            <select
+      {/* Compact Single Filter Bar */}
+      <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3.5">
+        <div className="flex flex-wrap items-end gap-2.5">
+          <div className="min-w-[160px] flex-1">
+            <Select
+              label="Report Type"
               aria-label="Report Type"
               value={reportType}
               onChange={(e) =>
                 handleReportTypeChange(e.target.value as ReportCategory)
               }
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-indigo-500 focus:bg-white"
             >
               {REPORT_CATEGORY_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
                   {opt.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
-          {/* 2. Date From (Optional) */}
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Date From
-            </label>
-            <input
+          <div className="w-[140px]">
+            <Input
+              label="From"
               type="date"
               aria-label="Date From"
               value={dateFrom}
               max={dateTo || undefined}
-              onChange={(e) => setDateFrom(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-indigo-500 focus:bg-white"
+              onChange={(e) => {
+                triggerFilterTransition();
+                setDateFrom(e.target.value);
+              }}
             />
           </div>
 
-          {/* 2. Date To (Optional) */}
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Date To
-            </label>
-            <input
+          <div className="w-[140px]">
+            <Input
+              label="To"
               type="date"
               aria-label="Date To"
               value={dateTo}
               min={dateFrom || undefined}
-              onChange={(e) => setDateTo(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-indigo-500 focus:bg-white"
+              onChange={(e) => {
+                triggerFilterTransition();
+                setDateTo(e.target.value);
+              }}
             />
           </div>
 
-          {/* 3. Employee (Optional) */}
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700">
-              Employee
-            </label>
-            <select
+          <div className="min-w-[160px] flex-1">
+            <Select
+              label="Employee"
               aria-label="Employee"
               value={effectiveEmployeeId}
-              onChange={(e) => setEmployeeId(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-indigo-500 focus:bg-white"
+              onChange={(e) => {
+                triggerFilterTransition();
+                setEmployeeId(e.target.value);
+              }}
             >
               <option value="all">
                 All Permitted ({accessibleEmployees.length})
@@ -872,175 +849,208 @@ export default function ReportsPage() {
                   {emp.fullName}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
 
-          {/* 4. Lead Source & Lead Status (Leads & LeadConversion only) */}
           {showLeadFilters && (
             <>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Lead Source
-                </label>
-                <select
+              <div className="min-w-[140px] flex-1">
+                <Select
+                  label="Lead Source"
                   aria-label="Lead Source"
                   value={leadSourceFilter}
-                  onChange={(e) => setLeadSourceFilter(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-indigo-500 focus:bg-white"
+                  onChange={(e) => {
+                    triggerFilterTransition();
+                    setLeadSourceFilter(e.target.value);
+                  }}
                 >
-                  <option value="all">All Lead Sources</option>
+                  <option value="all">All Sources</option>
                   {leadSourceOptions.map((src) => (
                     <option key={src} value={src}>
                       {src}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Lead Status
-                </label>
-                <select
+              <div className="min-w-[140px] flex-1">
+                <Select
+                  label="Lead Status"
                   aria-label="Lead Status"
                   value={leadStatusFilter}
-                  onChange={(e) => setLeadStatusFilter(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-indigo-500 focus:bg-white"
+                  onChange={(e) => {
+                    triggerFilterTransition();
+                    setLeadStatusFilter(e.target.value);
+                  }}
                 >
-                  <option value="all">All Lead Statuses</option>
+                  <option value="all">All Statuses</option>
                   {LEAD_STATUSES.map((st) => (
                     <option key={st} value={st}>
                       {st}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
             </>
           )}
 
-          {/* 5. Deal Stage (Sales only) */}
           {showDealStageFilter && (
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Deal Stage
-              </label>
-              <select
+            <div className="min-w-[160px] flex-1">
+              <Select
+                label="Deal Stage"
                 aria-label="Deal Stage"
                 value={dealStageId}
-                onChange={(e) => setDealStageId(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-indigo-500 focus:bg-white"
+                onChange={(e) => {
+                  triggerFilterTransition();
+                  setDealStageId(e.target.value);
+                }}
               >
-                <option value="all">All Active Deal Stages</option>
+                <option value="all">All Active Stages</option>
                 {activeStages.map((st) => (
                   <option key={st.id} value={st.id}>
                     {st.label}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           )}
 
-          {/* 6. Service / Product (Leads, LeadConversion & Sales) */}
           {showServiceProductFilter && (
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Service / Product
-              </label>
-              <select
+            <div className="min-w-[150px] flex-1">
+              <Select
+                label="Service / Product"
                 aria-label="Service / Product"
                 value={serviceProductFilter}
-                onChange={(e) => setServiceProductFilter(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-indigo-500 focus:bg-white"
+                onChange={(e) => {
+                  triggerFilterTransition();
+                  setServiceProductFilter(e.target.value);
+                }}
               >
-                <option value="all">All Services / Products</option>
+                <option value="all">All Services</option>
                 {serviceProductOptions.map((sp) => (
                   <option key={sp} value={sp}>
                     {sp}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           )}
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="md"
+            icon={<RotateCcw className="h-3.5 w-3.5" />}
+            onClick={() => {
+              triggerFilterTransition();
+              handleResetFilters();
+            }}
+          >
+            Reset
+          </Button>
         </div>
 
         {dateValidationError && (
-          <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+          <div className="mt-3 flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-3 py-2 text-xs font-medium text-[var(--status-lost)]">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{dateValidationError}</span>
           </div>
         )}
       </div>
 
-      {/* Context-Aware Charts for Selected Report Type */}
-      {!dateValidationError && (
-        <ReportChartSection
-          reportType={reportType}
-          currencyCode={currencyCode}
-          leads={filteredLeads}
-          customers={filteredCustomers}
-          deals={filteredSales}
-          pipelines={pipelines}
-          followUps={filteredFollowUps}
-          employeeLeaderboard={employeeLeaderboard}
-          leadConversionRows={leadConversionRows}
-        />
-      )}
-
-      {/* 8. Report Results (System Display) */}
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <FileSpreadsheet className="h-4 w-4 text-indigo-600" />
-            <h2 className="text-sm font-semibold text-slate-900">
-              {reportTable.title}
-            </h2>
-          </div>
-          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
-            {reportTable.rows.length}{' '}
-            {reportTable.rows.length === 1 ? 'record' : 'records'}
-          </span>
+      {/* Charts & Table with brief skeleton on mount / filter switch */}
+      {isFilterTransitioning ? (
+        <div className="space-y-5">
+          <ChartSkeleton heightClassName="h-64" />
+          <TableSkeleton rows={6} columns={5} />
         </div>
-
-        <div className="overflow-x-auto">
-          {reportTable.rows.length === 0 ? (
-            <div className="px-5 py-12 text-center text-sm text-slate-500">
-              {dateValidationError
-                ? 'Fix the date range to view report results.'
-                : 'No records match the selected report filters.'}
-            </div>
-          ) : (
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-100 bg-slate-50/90 text-slate-500">
-                <tr>
-                  {reportTable.headers.map((header) => (
-                    <th key={header} className="whitespace-nowrap px-5 py-3 font-semibold">
-                      {header}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {reportTable.rows.map((row, rowIdx) => (
-                  <tr key={rowIdx} className="hover:bg-slate-50/70">
-                    {row.map((cell, cellIdx) => (
-                      <td
-                        key={cellIdx}
-                        className={`whitespace-nowrap px-5 py-3 ${
-                          cellIdx === 0
-                            ? 'font-medium text-slate-900'
-                            : 'text-slate-600'
-                        }`}
-                      >
-                        {cell}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      ) : (
+        <>
+          {!dateValidationError && (
+            <ReportChartSection
+              reportType={reportType}
+              currencyCode={currencyCode}
+              leads={filteredLeads}
+              customers={filteredCustomers}
+              deals={filteredSales}
+              pipelines={pipelines}
+              followUps={filteredFollowUps}
+              employeeLeaderboard={employeeLeaderboard}
+              leadConversionRows={leadConversionRows}
+            />
           )}
-        </div>
-      </div>
+
+          <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-5 py-3.5">
+              <div className="flex items-center gap-2">
+                <FileSpreadsheet className="h-4 w-4 text-[var(--accent)]" />
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                  {reportTable.title}
+                </h2>
+              </div>
+              <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-xs font-medium tabular-nums text-[var(--text-secondary)]">
+                {reportTable.rows.length}{' '}
+                {reportTable.rows.length === 1 ? 'record' : 'records'}
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              {reportTable.rows.length === 0 ? (
+                <div className="p-6">
+                  <EmptyState
+                    title={
+                      dateValidationError
+                        ? 'Invalid date range'
+                        : 'No records match'
+                    }
+                    description={
+                      dateValidationError
+                        ? 'Fix the date range to view report results.'
+                        : 'No records match the selected report filters.'
+                    }
+                  />
+                </div>
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-secondary)]">
+                    <tr>
+                      {reportTable.headers.map((header) => (
+                        <th
+                          key={header}
+                          className="whitespace-nowrap px-5 py-3 font-semibold"
+                        >
+                          {header}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {reportTable.rows.map((row, rowIdx) => (
+                      <tr
+                        key={rowIdx}
+                        className="transition-colors hover:bg-[var(--surface-subtle)]/60"
+                      >
+                        {row.map((cell, cellIdx) => (
+                          <td
+                            key={cellIdx}
+                            className={`whitespace-nowrap px-5 py-3 tabular-nums ${
+                              cellIdx === 0
+                                ? 'font-medium text-[var(--text-primary)]'
+                                : 'text-[var(--text-secondary)]'
+                            }`}
+                          >
+                            {cell}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

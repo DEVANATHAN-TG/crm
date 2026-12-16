@@ -9,6 +9,7 @@ import {
   selectCurrentPermissions,
   selectCurrentUser,
 } from '@/store/rbac';
+import { Button, Input, Select, Textarea } from '@/components/ui';
 
 interface LeadFormModalProps {
   isOpen: boolean;
@@ -106,24 +107,30 @@ export function LeadFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={isEditing ? 'Edit Lead' : 'Create New Lead'}
+    >
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-drawer)]">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
               {isEditing ? 'Edit Lead' : 'Create New Lead'}
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="mt-0.5 text-[13px] text-[var(--text-secondary)]">
               {workspace.companyName} ·{' '}
               {isEditing
-                ? 'Changes will be recorded in append-only lead history'
-                : 'Capture new inbound or outbound IT service inquiry'}
+                ? 'Changes will be recorded in lead history'
+                : 'Capture a new inbound or outbound enquiry'}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Close modal"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -131,157 +138,108 @@ export function LeadFormModal({
 
         <form onSubmit={handleSubmit} className="space-y-4 p-6">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Full Name <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="text"
-                required
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="e.g., Karthik Raj"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              />
-            </div>
+            <Input
+              label="Full Name *"
+              type="text"
+              required
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="e.g., Karthik Raj"
+            />
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Email Address <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="email"
-                required
-                value={emailAddress}
-                onChange={(e) => setEmailAddress(e.target.value)}
-                placeholder="name@company.com"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              />
-            </div>
+            <Input
+              label="Email Address *"
+              type="email"
+              required
+              value={emailAddress}
+              onChange={(e) => setEmailAddress(e.target.value)}
+              placeholder="name@company.com"
+            />
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Phone Number
-              </label>
-              <input
-                type="text"
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                placeholder="+91 98450 00000"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              />
-            </div>
+            <Input
+              label="Phone Number"
+              type="text"
+              value={phoneNumber}
+              onChange={(e) => setPhoneNumber(e.target.value)}
+              placeholder="+91 98450 00000"
+            />
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Company Name
-              </label>
-              <input
-                type="text"
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
-                placeholder="e.g., NexGen Tech Pvt Ltd"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              />
-            </div>
+            <Input
+              label="Company Name"
+              type="text"
+              value={companyName}
+              onChange={(e) => setCompanyName(e.target.value)}
+              placeholder="e.g., NexGen Tech Pvt Ltd"
+            />
 
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Service / Solution Interested{' '}
-                <span className="text-rose-500">*</span>
-              </label>
-              <input
+              <Input
+                label="Service / Solution Interested *"
                 type="text"
                 required
                 value={serviceInterested}
                 onChange={(e) => setServiceInterested(e.target.value)}
                 placeholder="e.g., AWS Cloud Migration & FinOps"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
               />
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Lead Source
-              </label>
-              <select
-                value={leadSource}
-                onChange={(e) => setLeadSource(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              >
-                {workspace.leadSources.map((src) => (
-                  <option key={src} value={src}>
-                    {src}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              label="Lead Source"
+              value={leadSource}
+              onChange={(e) => setLeadSource(e.target.value)}
+              options={workspace.leadSources.map((src) => ({
+                value: src,
+                label: src,
+              }))}
+            />
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Lead Status
-              </label>
-              <select
-                value={leadStatus}
-                onChange={(e) => setLeadStatus(e.target.value as LeadStatus)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              >
-                {LEAD_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              label="Lead Status"
+              value={leadStatus}
+              onChange={(e) => setLeadStatus(e.target.value as LeadStatus)}
+              options={LEAD_STATUSES.map((st) => ({
+                value: st,
+                label: st,
+              }))}
+            />
 
             {canAssign && (
               <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Assigned Owner
-                </label>
-                <select
+                <Select
+                  label="Assigned Owner"
                   value={assignedEmployeeId}
                   onChange={(e) => setAssignedEmployeeId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-                >
-                  <option value="">Unassigned</option>
-                  {assignableEmployees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.fullName} ({emp.designation})
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: 'Unassigned' },
+                    ...assignableEmployees.map((emp) => ({
+                      value: emp.id,
+                      label: emp.designation
+                        ? `${emp.fullName} (${emp.designation})`
+                        : emp.fullName,
+                    })),
+                  ]}
+                />
               </div>
             )}
 
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Additional Notes
-              </label>
-              <textarea
+              <Textarea
+                label="Additional Notes"
                 rows={3}
                 value={additionalNotes}
                 onChange={(e) => setAdditionalNotes(e.target.value)}
                 placeholder="Scope, budget expectations, or technical context..."
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
               />
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
+            <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-            >
+            </Button>
+            <Button type="submit" variant="primary">
               {isEditing ? 'Save Changes' : 'Create Lead'}
-            </button>
+            </Button>
           </div>
         </form>
       </div>

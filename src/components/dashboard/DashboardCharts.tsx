@@ -31,14 +31,22 @@ interface DashboardChartsProps {
 }
 
 const PIE_COLORS = [
-  '#4f46e5',
-  '#0ea5e9',
-  '#10b981',
-  '#f59e0b',
-  '#8b5cf6',
-  '#f43f5e',
-  '#64748b',
+  'var(--chart-1)',
+  'var(--chart-2)',
+  'var(--chart-3)',
+  'var(--chart-4)',
+  'var(--chart-5)',
+  'var(--status-lost)',
 ];
+
+const TOOLTIP_STYLE: React.CSSProperties = {
+  backgroundColor: 'var(--surface)',
+  border: '1px solid var(--border)',
+  borderRadius: 'var(--radius-md)',
+  boxShadow: 'var(--shadow-popover)',
+  color: 'var(--text-primary)',
+  fontSize: '12px',
+};
 
 const emptySubscribe = () => () => {};
 
@@ -171,23 +179,23 @@ export function DashboardCharts({
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
       {/* Pipeline Stage Breakdown (Bar Chart) */}
       {showPipelineStage && (
-      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-7">
+      <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5 lg:col-span-7">
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
               Pipeline Stage Breakdown
             </h2>
-            <p className="text-xs text-slate-500">
-              Deal value ({currencyCode}) & count across active stages
+            <p className="text-xs text-[var(--text-secondary)]">
+              Deal value ({currencyCode}) &amp; count across active stages
             </p>
           </div>
         </div>
 
         <div className="h-72 w-full min-w-0">
           {!isClient ? (
-            <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />
+            <div className="h-full w-full animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-subtle)]" />
           ) : stageChartData.length === 0 ? (
-            <div className="flex h-full items-center justify-center text-xs text-slate-500">
+            <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
               No pipeline stage data for the current filters.
             </div>
           ) : (
@@ -196,17 +204,17 @@ export function DashboardCharts({
                 data={stageChartData}
                 margin={{ top: 8, right: 12, left: 4, bottom: 16 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis
                   dataKey="stageName"
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   interval={0}
                   angle={-12}
                   textAnchor="end"
                   height={48}
                 />
                 <YAxis
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   tickFormatter={(v: number) =>
                     formatCurrency(v, currencyCode, true)
                   }
@@ -225,16 +233,12 @@ export function DashboardCharts({
                   labelFormatter={(_, payload) =>
                     payload?.[0]?.payload?.fullStageName ?? ''
                   }
-                  contentStyle={{
-                    borderRadius: '0.5rem',
-                    borderColor: '#e2e8f0',
-                    fontSize: '12px',
-                  }}
+                  contentStyle={TOOLTIP_STYLE}
                 />
                 <Bar
                   dataKey="totalValue"
                   name="totalValue"
-                  fill="#4f46e5"
+                  fill="var(--chart-1)"
                   radius={[6, 6, 0, 0]}
                 />
               </BarChart>
@@ -246,24 +250,24 @@ export function DashboardCharts({
 
       {/* Leads by Source / Status (Donut Chart) */}
       {showLeadSource && (
-      <div className={`rounded-xl border border-slate-200 bg-white p-5 shadow-sm ${leadSourceColClass}`}>
+      <div className={`rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5 ${leadSourceColClass}`}>
         <div className="mb-4 flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
               Lead Source
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[var(--text-secondary)]">
               Accessible leads by {leadGroupBy}
             </p>
           </div>
-          <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs">
+          <div className="inline-flex rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setLeadGroupBy('source')}
-              className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+              className={`rounded-[var(--radius-sm)] px-2.5 py-1 font-medium transition-colors cursor-pointer ${
                 leadGroupBy === 'source'
-                  ? 'bg-white text-indigo-700 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               Source
@@ -271,10 +275,10 @@ export function DashboardCharts({
             <button
               type="button"
               onClick={() => setLeadGroupBy('status')}
-              className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+              className={`rounded-[var(--radius-sm)] px-2.5 py-1 font-medium transition-colors cursor-pointer ${
                 leadGroupBy === 'status'
-                  ? 'bg-white text-indigo-700 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               Status
@@ -284,9 +288,9 @@ export function DashboardCharts({
 
         <div className="h-72 w-full min-w-0">
           {!isClient ? (
-            <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />
+            <div className="h-full w-full animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-subtle)]" />
           ) : leadDonutData.length === 0 ? (
-            <div className="flex h-full items-center justify-center text-xs text-slate-500">
+            <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
               No leads match the current filters.
             </div>
           ) : (
@@ -311,11 +315,7 @@ export function DashboardCharts({
                 </Pie>
                 <Tooltip
                   formatter={(value) => [`${value ?? 0} leads`, 'Count']}
-                  contentStyle={{
-                    borderRadius: '0.5rem',
-                    borderColor: '#e2e8f0',
-                    fontSize: '12px',
-                  }}
+                  contentStyle={TOOLTIP_STYLE}
                 />
                 <Legend
                   verticalAlign="bottom"
@@ -331,26 +331,26 @@ export function DashboardCharts({
 
       {/* Total Revenue / Deal Value Trend (Area Chart) */}
       {showTotalRevenue && (
-      <div className={`rounded-xl border border-slate-200 bg-white p-5 shadow-sm ${totalRevenueColClass}`}>
+      <div className={`rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5 ${totalRevenueColClass}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
               Total Revenue
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[var(--text-secondary)]">
               Monthly Open pipeline, Won &amp; Loss revenue ({currencyCode})
             </p>
           </div>
-          <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+          <span className="rounded-[var(--radius-sm)] bg-[var(--accent-tint)] px-2.5 py-1 text-xs font-semibold tabular-nums text-[var(--accent)]">
             Won: {formatCurrency(totalWonRevenue, currencyCode)}
           </span>
         </div>
 
         <div className="h-64 w-full min-w-0">
           {!isClient ? (
-            <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />
+            <div className="h-full w-full animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-subtle)]" />
           ) : trendData.length === 0 ? (
-            <div className="flex h-full items-center justify-center text-xs text-slate-500">
+            <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
               No deal trend data for the selected filters.
             </div>
           ) : (
@@ -359,13 +359,13 @@ export function DashboardCharts({
                 data={trendData}
                 margin={{ top: 8, right: 16, left: 4, bottom: 0 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis
                   dataKey="label"
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                 />
                 <YAxis
-                  tick={{ fontSize: 11, fill: '#64748b' }}
+                  tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   tickFormatter={(v: number) =>
                     formatCurrency(v, currencyCode, true)
                   }
@@ -381,35 +381,31 @@ export function DashboardCharts({
                           ? 'Open Pipeline'
                           : String(name ?? ''),
                   ]}
-                  contentStyle={{
-                    borderRadius: '0.5rem',
-                    borderColor: '#e2e8f0',
-                    fontSize: '12px',
-                  }}
+                  contentStyle={TOOLTIP_STYLE}
                 />
                 <Legend wrapperStyle={{ fontSize: '12px' }} />
                 <Area
                   type="monotone"
                   dataKey="openValue"
                   name="Open Pipeline"
-                  stroke="#4f46e5"
-                  fill="#e0e7ff"
+                  stroke="var(--chart-1)"
+                  fill="rgba(15, 118, 110, 0.14)"
                   strokeWidth={2}
                 />
                 <Area
                   type="monotone"
                   dataKey="wonValue"
                   name="Won Revenue"
-                  stroke="#10b981"
-                  fill="#d1fae5"
+                  stroke="var(--status-won)"
+                  fill="rgba(47, 133, 90, 0.14)"
                   strokeWidth={2}
                 />
                 <Area
                   type="monotone"
                   dataKey="lostValue"
                   name="Loss Revenue"
-                  stroke="#ef4444"
-                  fill="#fee2e2"
+                  stroke="var(--status-lost)"
+                  fill="rgba(192, 57, 43, 0.14)"
                   strokeWidth={2}
                 />
               </AreaChart>
@@ -449,17 +445,17 @@ export function LeadSourceChartBody({
   return (
     <div className="p-5">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-[var(--text-secondary)]">
           Accessible leads by {leadGroupBy}
         </p>
-        <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs">
+        <div className="inline-flex rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5 text-xs">
           <button
             type="button"
             onClick={() => setLeadGroupBy('source')}
-            className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+            className={`rounded-[var(--radius-sm)] px-2.5 py-1 font-medium transition-colors cursor-pointer ${
               leadGroupBy === 'source'
-                ? 'bg-white text-indigo-700 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-xs'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             Source
@@ -467,10 +463,10 @@ export function LeadSourceChartBody({
           <button
             type="button"
             onClick={() => setLeadGroupBy('status')}
-            className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+            className={`rounded-[var(--radius-sm)] px-2.5 py-1 font-medium transition-colors cursor-pointer ${
               leadGroupBy === 'status'
-                ? 'bg-white text-indigo-700 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-xs'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
             Status
@@ -480,9 +476,9 @@ export function LeadSourceChartBody({
 
       <div className="h-64 w-full min-w-0">
         {!isClient ? (
-          <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />
+          <div className="h-full w-full animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-subtle)]" />
         ) : leadDonutData.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-xs text-slate-500">
+          <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
             No leads match the current filters.
           </div>
         ) : (
@@ -507,11 +503,7 @@ export function LeadSourceChartBody({
               </Pie>
               <Tooltip
                 formatter={(value) => [`${value ?? 0} leads`, 'Count']}
-                contentStyle={{
-                  borderRadius: '0.5rem',
-                  borderColor: '#e2e8f0',
-                  fontSize: '12px',
-                }}
+                contentStyle={TOOLTIP_STYLE}
               />
               <Legend
                 verticalAlign="bottom"
@@ -598,19 +590,19 @@ export function TotalRevenueChartBody({
   return (
     <div className="p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-[var(--text-secondary)]">
           Monthly Open pipeline, Won &amp; Loss revenue ({currencyCode})
         </p>
-        <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+        <span className="rounded-[var(--radius-sm)] bg-[var(--accent-tint)] px-2.5 py-1 text-xs font-semibold tabular-nums text-[var(--accent)]">
           Won: {formatCurrency(totalWonRevenue, currencyCode)}
         </span>
       </div>
 
       <div className="h-64 w-full min-w-0">
         {!isClient ? (
-          <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />
+          <div className="h-full w-full animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-subtle)]" />
         ) : trendData.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-xs text-slate-500">
+          <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
             No deal trend data for the selected filters.
           </div>
         ) : (
@@ -619,10 +611,10 @@ export function TotalRevenueChartBody({
               data={trendData}
               margin={{ top: 8, right: 16, left: 4, bottom: 0 }}
             >
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-              <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+              <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
               <YAxis
-                tick={{ fontSize: 11, fill: '#64748b' }}
+                tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                 tickFormatter={(v: number) =>
                   formatCurrency(v, currencyCode, true)
                 }
@@ -638,35 +630,31 @@ export function TotalRevenueChartBody({
                         ? 'Open Pipeline'
                         : String(name ?? ''),
                 ]}
-                contentStyle={{
-                  borderRadius: '0.5rem',
-                  borderColor: '#e2e8f0',
-                  fontSize: '12px',
-                }}
+                contentStyle={TOOLTIP_STYLE}
               />
               <Legend wrapperStyle={{ fontSize: '12px' }} />
               <Area
                 type="monotone"
                 dataKey="openValue"
                 name="Open Pipeline"
-                stroke="#4f46e5"
-                fill="#e0e7ff"
+                stroke="var(--chart-1)"
+                fill="rgba(15, 118, 110, 0.14)"
                 strokeWidth={2}
               />
               <Area
                 type="monotone"
                 dataKey="wonValue"
                 name="Won Revenue"
-                stroke="#10b981"
-                fill="#d1fae5"
+                stroke="var(--status-won)"
+                fill="rgba(47, 133, 90, 0.14)"
                 strokeWidth={2}
               />
               <Area
                 type="monotone"
                 dataKey="lostValue"
                 name="Loss Revenue"
-                stroke="#ef4444"
-                fill="#fee2e2"
+                stroke="var(--status-lost)"
+                fill="rgba(192, 57, 43, 0.14)"
                 strokeWidth={2}
               />
             </AreaChart>
@@ -734,19 +722,19 @@ export function MonthlySalesChartBody({
   return (
     <div className="p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-slate-500">
+        <p className="text-xs text-[var(--text-secondary)]">
           Monthly closed-won sales revenue ({currencyCode})
         </p>
-        <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+        <span className="rounded-[var(--radius-sm)] bg-[var(--accent-tint)] px-2.5 py-1 text-xs font-semibold tabular-nums text-[var(--accent)]">
           Total: {formatCurrency(totalMonthlySales, currencyCode)}
         </span>
       </div>
 
       <div className="h-64 w-full min-w-0">
         {!isClient ? (
-          <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />
+          <div className="h-full w-full animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-subtle)]" />
         ) : monthlyData.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-xs text-slate-500">
+          <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
             No won sales data for the current filters.
           </div>
         ) : (
@@ -755,10 +743,10 @@ export function MonthlySalesChartBody({
               data={monthlyData}
               margin={{ top: 8, right: 16, left: 4, bottom: 0 }}
             >
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-              <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#64748b' }} />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+              <XAxis dataKey="label" tick={{ fontSize: 11, fill: 'var(--text-muted)' }} />
               <YAxis
-                tick={{ fontSize: 11, fill: '#64748b' }}
+                tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                 tickFormatter={(v: number) =>
                   formatCurrency(v, currencyCode, true)
                 }
@@ -768,16 +756,12 @@ export function MonthlySalesChartBody({
                   formatCurrency(Number(value ?? 0), currencyCode),
                   'Monthly Sales',
                 ]}
-                contentStyle={{
-                  borderRadius: '0.5rem',
-                  borderColor: '#e2e8f0',
-                  fontSize: '12px',
-                }}
+                contentStyle={TOOLTIP_STYLE}
               />
               <Bar
                 dataKey="wonValue"
                 name="Monthly Sales"
-                fill="#10b981"
+                fill="var(--status-won)"
                 radius={[6, 6, 0, 0]}
               />
             </BarChart>
@@ -827,15 +811,15 @@ export function SalesPipelineOverviewBody({
 
   return (
     <div className="p-5">
-      <p className="mb-3 text-xs text-slate-500">
+      <p className="mb-3 text-xs text-[var(--text-secondary)]">
         Deal value ({currencyCode}) &amp; count across active pipeline stages
       </p>
 
       <div className="h-64 w-full min-w-0">
         {!isClient ? (
-          <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />
+          <div className="h-full w-full animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-subtle)]" />
         ) : stageChartData.length === 0 ? (
-          <div className="flex h-full items-center justify-center text-xs text-slate-500">
+          <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
             No pipeline stage data for the current filters.
           </div>
         ) : (
@@ -844,17 +828,17 @@ export function SalesPipelineOverviewBody({
               data={stageChartData}
               margin={{ top: 8, right: 12, left: 4, bottom: 16 }}
             >
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
               <XAxis
                 dataKey="stageName"
-                tick={{ fontSize: 11, fill: '#64748b' }}
+                tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                 interval={0}
                 angle={-12}
                 textAnchor="end"
                 height={48}
               />
               <YAxis
-                tick={{ fontSize: 11, fill: '#64748b' }}
+                tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                 tickFormatter={(v: number) =>
                   formatCurrency(v, currencyCode, true)
                 }
@@ -867,16 +851,12 @@ export function SalesPipelineOverviewBody({
                 labelFormatter={(_, payload) =>
                   payload?.[0]?.payload?.fullStageName ?? ''
                 }
-                contentStyle={{
-                  borderRadius: '0.5rem',
-                  borderColor: '#e2e8f0',
-                  fontSize: '12px',
-                }}
+                contentStyle={TOOLTIP_STYLE}
               />
               <Bar
                 dataKey="totalValue"
                 name="Stage Value"
-                fill="#4f46e5"
+                fill="var(--chart-1)"
                 radius={[6, 6, 0, 0]}
               />
             </BarChart>

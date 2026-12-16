@@ -26,29 +26,29 @@ export interface WinLossHygieneTabProps {
 const emptySubscribe = () => () => {};
 
 const LOST_PIE_COLORS = [
-  '#f43f5e',
-  '#f59e0b',
-  '#6366f1',
-  '#0ea5e9',
-  '#8b5cf6',
-  '#10b981',
-  '#64748b',
+  'var(--status-lost)',
+  'var(--chart-3)',
+  'var(--chart-2)',
+  'var(--chart-4)',
+  'var(--chart-1)',
+  'var(--chart-5)',
+  'var(--chart-6)',
 ];
 
 const TASK_STATUS_COLORS: Record<string, string> = {
-  Overdue: '#f43f5e',
-  Pending: '#f59e0b',
-  'In Progress': '#0ea5e9',
-  Completed: '#10b981',
-  Cancelled: '#94a3b8',
+  Overdue: 'var(--status-lost)',
+  Pending: 'var(--status-proposal)',
+  'In Progress': 'var(--status-new)',
+  Completed: 'var(--status-won)',
+  Cancelled: 'var(--chart-6)',
 };
 
 const CHANNEL_COLORS: Record<string, string> = {
-  Call: '#4f46e5',
-  Email: '#0ea5e9',
-  Meeting: '#10b981',
-  WhatsApp: '#22c55e',
-  Note: '#8b5cf6',
+  Call: 'var(--chart-2)',
+  Email: 'var(--chart-1)',
+  Meeting: 'var(--chart-5)',
+  WhatsApp: 'var(--status-won)',
+  Note: 'var(--chart-3)',
 };
 
 export function WinLossHygieneTab({
@@ -104,21 +104,21 @@ export function WinLossHygieneTab({
       {/* Lost Deal Reasons Breakdown */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Donut Chart */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm lg:col-span-5">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5 lg:col-span-5">
           <div className="mb-4 flex items-start justify-between gap-2">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
                 Lost Deal Reasons
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[var(--text-secondary)]">
                 Share of lost deal value ({currencyCode}) by reason
               </p>
             </div>
             <div className="text-right">
-              <div className="text-xs font-semibold text-rose-600">
+              <div className="text-xs font-semibold text-[var(--status-lost)]">
                 {formatCurrency(lostTotals.lostValue, currencyCode)}
               </div>
-              <div className="text-[11px] text-slate-500">
+              <div className="text-[11px] text-[var(--text-muted)]">
                 {lostTotals.count} lost{' '}
                 {lostTotals.count === 1 ? 'deal' : 'deals'}
               </div>
@@ -127,9 +127,9 @@ export function WinLossHygieneTab({
 
           <div className="h-72 w-full min-w-0">
             {!isClient ? (
-              <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />
+              <div className="h-full w-full animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-subtle)]" />
             ) : lostReasons.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-xs text-slate-500">
+              <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
                 No lost deals match the current filters.
               </div>
             ) : (
@@ -158,8 +158,11 @@ export function WinLossHygieneTab({
                       String(name),
                     ]}
                     contentStyle={{
-                      borderRadius: '0.5rem',
-                      borderColor: '#e2e8f0',
+                      backgroundColor: 'var(--surface)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius-md)',
+                      boxShadow: 'var(--shadow-popover)',
+                      color: 'var(--text-primary)',
                       fontSize: '12px',
                     }}
                   />
@@ -171,19 +174,19 @@ export function WinLossHygieneTab({
         </div>
 
         {/* Lost Reasons Table */}
-        <div className="rounded-xl border border-slate-200 bg-white shadow-sm lg:col-span-7">
-          <div className="border-b border-slate-200 px-5 py-4">
-            <h2 className="text-sm font-semibold text-slate-900">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] lg:col-span-7">
+          <div className="border-b border-[var(--border)] px-5 py-4">
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
               Lost Deal Reasons Breakdown
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-[var(--text-secondary)]">
               Deal count and revenue impact by recorded lost reason
             </p>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-              <thead className="bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <table className="min-w-full divide-y divide-[var(--border)] text-left text-xs">
+              <thead className="bg-[var(--surface-subtle)] text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 <tr>
                   <th className="px-4 py-3">Lost Reason</th>
                   <th className="px-4 py-3 text-right">Deals Lost</th>
@@ -193,12 +196,12 @@ export function WinLossHygieneTab({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
+              <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
                 {lostReasons.length === 0 ? (
                   <tr>
                     <td
                       colSpan={4}
-                      className="px-4 py-8 text-center text-xs text-slate-500"
+                      className="px-4 py-8 text-center text-xs text-[var(--text-muted)]"
                     >
                       No lost deals recorded for the current filters.
                     </td>
@@ -217,10 +220,10 @@ export function WinLossHygieneTab({
                     return (
                       <tr
                         key={row.reason}
-                        className="transition-colors hover:bg-slate-50"
+                        className="transition-colors hover:bg-[var(--surface-subtle)]"
                       >
                         <td className="px-4 py-3">
-                          <div className="flex items-center gap-2 font-medium text-slate-900">
+                          <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
                             <span
                               className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
                               style={{ backgroundColor: color }}
@@ -228,13 +231,13 @@ export function WinLossHygieneTab({
                             <span>{row.reason}</span>
                           </div>
                         </td>
-                        <td className="px-4 py-3 text-right font-medium text-slate-700">
+                        <td className="px-4 py-3 text-right font-medium text-[var(--text-secondary)]">
                           {row.count}
                         </td>
-                        <td className="px-4 py-3 text-right text-slate-600">
+                        <td className="px-4 py-3 text-right text-[var(--text-secondary)]">
                           {sharePct.toFixed(1)}%
                         </td>
-                        <td className="px-4 py-3 text-right font-semibold text-rose-600">
+                        <td className="px-4 py-3 text-right font-semibold text-[var(--status-lost)]">
                           {formatCurrency(row.lostValue, currencyCode)}
                         </td>
                       </tr>
@@ -243,12 +246,12 @@ export function WinLossHygieneTab({
                 )}
               </tbody>
               {lostReasons.length > 0 && (
-                <tfoot className="border-t border-slate-200 bg-slate-50 font-semibold text-slate-900">
+                <tfoot className="border-t border-[var(--border)] bg-[var(--surface-subtle)] font-semibold text-[var(--text-primary)]">
                   <tr>
                     <td className="px-4 py-3">Total Lost</td>
                     <td className="px-4 py-3 text-right">{lostTotals.count}</td>
                     <td className="px-4 py-3 text-right">100.0%</td>
-                    <td className="px-4 py-3 text-right text-rose-600">
+                    <td className="px-4 py-3 text-right text-[var(--status-lost)]">
                       {formatCurrency(lostTotals.lostValue, currencyCode)}
                     </td>
                   </tr>
@@ -262,26 +265,26 @@ export function WinLossHygieneTab({
       {/* Activity & Task Execution Summary */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Interactions by Channel */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
           <div className="mb-4 flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
                 Interactions by Channel
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[var(--text-secondary)]">
                 Customer touchpoints logged across outreach channels
               </p>
             </div>
-            <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-700">
+            <span className="rounded-full bg-[var(--accent-tint)] px-2.5 py-1 text-xs font-semibold text-[var(--accent)]">
               {totalInteractions} logged
             </span>
           </div>
 
           <div className="h-56 w-full min-w-0">
             {!isClient ? (
-              <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />
+              <div className="h-full w-full animate-pulse rounded-lg bg-[var(--surface-subtle)]" />
             ) : totalInteractions === 0 ? (
-              <div className="flex h-full items-center justify-center text-xs text-slate-500">
+              <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
                 No interactions logged for the current filters.
               </div>
             ) : (
@@ -290,20 +293,23 @@ export function WinLossHygieneTab({
                   data={hygiene.channels}
                   margin={{ top: 8, right: 12, left: -12, bottom: 4 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis
                     dataKey="channel"
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   />
                   <YAxis
                     allowDecimals={false}
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   />
                   <Tooltip
                     formatter={(value) => [Number(value ?? 0), 'Interactions']}
                     contentStyle={{
-                      borderRadius: '0.5rem',
-                      borderColor: '#e2e8f0',
+                      backgroundColor: 'var(--surface)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius-md)',
+                      boxShadow: 'var(--shadow-popover)',
+                      color: 'var(--text-primary)',
                       fontSize: '12px',
                     }}
                   />
@@ -311,7 +317,7 @@ export function WinLossHygieneTab({
                     {hygiene.channels.map((entry) => (
                       <Cell
                         key={entry.channel}
-                        fill={CHANNEL_COLORS[entry.channel] ?? '#4f46e5'}
+                        fill={CHANNEL_COLORS[entry.channel] ?? 'var(--chart-1)'}
                       />
                     ))}
                   </Bar>
@@ -320,16 +326,16 @@ export function WinLossHygieneTab({
             )}
           </div>
 
-          <div className="mt-4 grid grid-cols-5 gap-2 border-t border-slate-100 pt-3">
+          <div className="mt-4 grid grid-cols-5 gap-2 border-t border-[var(--border)] pt-3">
             {hygiene.channels.map((item) => (
               <div
                 key={item.channel}
-                className="rounded-lg bg-slate-50 px-2 py-2 text-center"
+                className="rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] px-2 py-2 text-center"
               >
-                <div className="text-[11px] font-medium text-slate-500">
+                <div className="text-[11px] font-medium text-[var(--text-secondary)]">
                   {item.channel}
                 </div>
-                <div className="mt-0.5 text-sm font-semibold text-slate-900">
+                <div className="mt-0.5 text-sm font-semibold text-[var(--text-primary)]">
                   {item.count}
                 </div>
               </div>
@@ -338,44 +344,44 @@ export function WinLossHygieneTab({
         </div>
 
         {/* Task Status Distribution */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
           <div className="mb-4 flex items-center justify-between">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">
                 Task Execution & Hygiene
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-[var(--text-secondary)]">
                 Task status distribution: Completed, Pending / In Progress,
                 Overdue
               </p>
             </div>
-            <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+            <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-semibold text-[var(--text-secondary)]">
               {taskSummary.total} tasks
             </span>
           </div>
 
           <div className="mb-4 grid grid-cols-3 gap-3">
-            <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-3 py-2.5">
-              <div className="text-[11px] font-medium text-emerald-700">
+            <div className="rounded-lg border border-[var(--status-won)]/25 bg-[var(--status-won)]/10 px-3 py-2.5">
+              <div className="text-[11px] font-medium text-[var(--status-won)]">
                 Completed
               </div>
-              <div className="mt-0.5 text-lg font-bold text-emerald-900">
+              <div className="mt-0.5 text-lg font-bold text-[var(--status-won)]">
                 {taskSummary.completed}
               </div>
             </div>
-            <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2.5">
-              <div className="text-[11px] font-medium text-amber-700">
+            <div className="rounded-lg border border-[var(--status-proposal)]/25 bg-[var(--status-proposal)]/10 px-3 py-2.5">
+              <div className="text-[11px] font-medium text-[var(--status-proposal)]">
                 Pending / In Progress
               </div>
-              <div className="mt-0.5 text-lg font-bold text-amber-900">
+              <div className="mt-0.5 text-lg font-bold text-[var(--status-proposal)]">
                 {taskSummary.pendingInProgress}
               </div>
             </div>
-            <div className="rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2.5">
-              <div className="text-[11px] font-medium text-rose-700">
+            <div className="rounded-lg border border-[var(--status-lost)]/25 bg-[var(--status-lost)]/10 px-3 py-2.5">
+              <div className="text-[11px] font-medium text-[var(--status-lost)]">
                 Overdue
               </div>
-              <div className="mt-0.5 text-lg font-bold text-rose-900">
+              <div className="mt-0.5 text-lg font-bold text-[var(--status-lost)]">
                 {taskSummary.overdue}
               </div>
             </div>
@@ -383,9 +389,9 @@ export function WinLossHygieneTab({
 
           <div className="h-52 w-full min-w-0">
             {!isClient ? (
-              <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />
+              <div className="h-full w-full animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-subtle)]" />
             ) : taskSummary.total === 0 ? (
-              <div className="flex h-full items-center justify-center text-xs text-slate-500">
+              <div className="flex h-full items-center justify-center text-xs text-[var(--text-muted)]">
                 No tasks match the current filters.
               </div>
             ) : (
@@ -394,20 +400,23 @@ export function WinLossHygieneTab({
                   data={hygiene.taskHealth}
                   margin={{ top: 8, right: 12, left: -12, bottom: 4 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis
                     dataKey="status"
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   />
                   <YAxis
                     allowDecimals={false}
-                    tick={{ fontSize: 11, fill: '#64748b' }}
+                    tick={{ fontSize: 11, fill: 'var(--text-muted)' }}
                   />
                   <Tooltip
                     formatter={(value) => [Number(value ?? 0), 'Tasks']}
                     contentStyle={{
-                      borderRadius: '0.5rem',
-                      borderColor: '#e2e8f0',
+                      backgroundColor: 'var(--surface)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius-md)',
+                      boxShadow: 'var(--shadow-popover)',
+                      color: 'var(--text-primary)',
                       fontSize: '12px',
                     }}
                   />
@@ -415,7 +424,7 @@ export function WinLossHygieneTab({
                     {hygiene.taskHealth.map((entry) => (
                       <Cell
                         key={entry.status}
-                        fill={TASK_STATUS_COLORS[entry.status] ?? '#64748b'}
+                        fill={TASK_STATUS_COLORS[entry.status] ?? 'var(--chart-6)'}
                       />
                     ))}
                   </Bar>

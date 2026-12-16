@@ -12,7 +12,8 @@ import {
   User,
 } from 'lucide-react';
 import { AuthAccount, Employee, ReportingHierarchy } from '@/types/crm';
-import { StatusBadge } from '@/components/shared/StatusBadge';
+import { Button, StatusDot } from '@/components/ui';
+import { EmptyState } from '@/components/shared/EmptyState';
 import { isActivationExpired } from '@/components/employees/employeeHelpers';
 
 interface OrgHierarchyTreeProps {
@@ -117,16 +118,11 @@ export function OrgHierarchyTree({
 
   if (roots.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
-        <GitBranch className="h-8 w-8 text-slate-400" />
-        <p className="mt-2 text-sm font-semibold text-slate-700">
-          No employees match the current filters
-        </p>
-        <p className="mt-1 text-xs text-slate-500">
-          Adjust your status filter or search query to view the reporting
-          hierarchy.
-        </p>
-      </div>
+      <EmptyState
+        icon={GitBranch}
+        title="No employees match the current filters"
+        description="Adjust your status filter or search query to view the reporting hierarchy."
+      />
     );
   }
 
@@ -144,22 +140,22 @@ export function OrgHierarchyTree({
           <>
             <span
               aria-hidden="true"
-              className={`absolute -left-5 top-0 w-px bg-slate-200 ${
+              className={`absolute -left-5 top-0 w-px bg-[var(--border)] ${
                 isLast ? 'h-7' : 'h-full'
               }`}
             />
             <span
               aria-hidden="true"
-              className="absolute -left-5 top-7 h-px w-5 bg-slate-200"
+              className="absolute -left-5 top-7 h-px w-5 bg-[var(--border)]"
             />
           </>
         )}
 
         <div
-          className={`group mb-2.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white px-4 py-3 shadow-xs transition-colors hover:border-indigo-300 ${
+          className={`group mb-2.5 flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 transition-colors hover:border-[var(--border-strong)] ${
             employee.isArchived
-              ? 'border-slate-200 bg-slate-50/70 opacity-75'
-              : 'border-slate-200'
+              ? 'bg-[var(--surface-subtle)] opacity-75'
+              : ''
           }`}
         >
           <div className="flex min-w-0 items-center gap-3">
@@ -168,7 +164,7 @@ export function OrgHierarchyTree({
                 type="button"
                 onClick={() => toggleCollapse(employee.id)}
                 aria-label={isCollapsed ? 'Expand team' : 'Collapse team'}
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
               >
                 {isCollapsed ? (
                   <ChevronRight className="h-3.5 w-3.5" />
@@ -177,7 +173,7 @@ export function OrgHierarchyTree({
                 )}
               </button>
             ) : (
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-50 text-slate-400">
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] text-[var(--text-muted)]">
                 <User className="h-3.5 w-3.5" />
               </span>
             )}
@@ -186,36 +182,35 @@ export function OrgHierarchyTree({
               <div className="flex flex-wrap items-center gap-2">
                 <Link
                   href={`/employees/${employee.id}`}
-                  className="truncate text-sm font-semibold text-slate-900 hover:text-indigo-600"
+                  className="truncate text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--accent)]"
                 >
                   {employee.fullName}
                 </Link>
-                <StatusBadge status={effectiveStatus} />
+                <StatusDot status={effectiveStatus} />
                 {expired && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-700 ring-1 ring-inset ring-rose-200">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--status-lost)]">
                     <Clock className="h-3 w-3" />
                     Invite Expired
                   </span>
                 )}
-                {employee.isArchived && <StatusBadge status="Archived" />}
+                {employee.isArchived && (
+                  <StatusDot status="Archived" tone="muted" />
+                )}
               </div>
 
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500">
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-secondary)]">
                 <span>{employee.email}</span>
                 {employee.designation && (
                   <>
-                    <span className="text-slate-300">•</span>
-                    <span className="font-medium text-slate-600">
+                    <span className="text-[var(--border-strong)]">•</span>
+                    <span className="font-medium text-[var(--text-primary)]">
                       {employee.designation}
-                    </span>
-                    <span className="text-[11px] text-slate-400">
-                      (Metadata)
                     </span>
                   </>
                 )}
                 {employee.department && (
                   <>
-                    <span className="text-slate-300">•</span>
+                    <span className="text-[var(--border-strong)]">•</span>
                     <span>{employee.department}</span>
                   </>
                 )}
@@ -225,36 +220,40 @@ export function OrgHierarchyTree({
 
           <div className="flex items-center gap-2">
             {hasChildren && (
-              <span className="rounded-md bg-indigo-50 px-2 py-1 text-[11px] font-medium text-indigo-700">
+              <span className="rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] px-2 py-1 text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
                 {children.length} direct{' '}
                 {children.length === 1 ? 'report' : 'reports'}
               </span>
             )}
             {onViewDetails ? (
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Eye className="h-3 w-3" />}
                 onClick={() => onViewDetails(employee)}
-                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
               >
-                <Eye className="h-3 w-3" />
                 Details
-              </button>
+              </Button>
             ) : (
-              <Link
-                href={`/employees/${employee.id}`}
-                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-1.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100"
-              >
-                <Eye className="h-3 w-3" />
-                Details
+              <Link href={`/employees/${employee.id}`}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<Eye className="h-3 w-3" />}
+                >
+                  Details
+                </Button>
               </Link>
             )}
             {canEdit && (
-              <Link
-                href={`/employees/${employee.id}`}
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-              >
-                <Edit3 className="h-3 w-3" />
-                Edit
+              <Link href={`/employees/${employee.id}`}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={<Edit3 className="h-3 w-3" />}
+                >
+                  Edit
+                </Button>
               </Link>
             )}
           </div>
@@ -273,15 +272,15 @@ export function OrgHierarchyTree({
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
+      <div className="flex items-center justify-between rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] px-4 py-2.5 text-xs text-[var(--text-secondary)]">
         <div className="flex items-center gap-2">
-          <GitBranch className="h-4 w-4 text-indigo-600" />
+          <GitBranch className="h-4 w-4 text-[var(--accent)]" />
           <span>
             Interactive Reporting Hierarchy — click any employee to manage
             explicit permissions, auth status, or reporting line.
           </span>
         </div>
-        <span className="font-medium text-slate-500">
+        <span className="font-medium tabular-nums text-[var(--text-muted)]">
           {employees.length}{' '}
           {employees.length === 1 ? 'employee' : 'employees'} shown
         </span>

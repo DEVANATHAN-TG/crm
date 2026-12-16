@@ -38,7 +38,7 @@ import {
   formatDateTime,
   isTaskOverdue,
 } from '@/lib/formatters';
-import { StatusBadge } from '@/components/shared/StatusBadge';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { PermissionGate } from '@/components/shared/PermissionGate';
 import { ActivityTimeline } from '@/components/shared/ActivityTimeline';
 import { InteractionModal } from '@/components/shared/InteractionModal';
@@ -47,6 +47,7 @@ import {
   AtomicConversionPayload,
   ConvertLeadModal,
 } from '@/components/leads/ConvertLeadModal';
+import { Button, StatusDot, useToast } from '@/components/ui';
 
 const PIPELINE_STEPS: LeadStatus[] = [
   'New',
@@ -68,7 +69,7 @@ function createLeadDetailHistory(
   createdAt = new Date().toISOString()
 ) {
   return {
-    id: `hist_lead_det_${leadDetailHistSeq++}`,
+    id: `hist_lead_det_${Date.now()}_${leadDetailHistSeq++}`,
     entityType: 'Lead' as const,
     entityId,
     actionType,
@@ -83,6 +84,7 @@ function LeadDetailContent() {
   const params = useParams<{ id: string }>();
   const leadId = params?.id ?? '';
   const [now, setNow] = useState<number | null>(null);
+  const { toast } = useToast();
 
   useEffect(() => {
     const id = requestAnimationFrame(() => setNow(Date.now()));
@@ -105,7 +107,6 @@ function LeadDetailContent() {
   const pipelines = useAppSelector((s) => s.crm.pipelines);
   const histories = useAppSelector((s) => s.crm.histories);
   const interactions = useAppSelector((s) => s.crm.interactions);
-  const auditLogs = useAppSelector((s) => s.crm.auditLogs);
 
   const canViewLeads = hasAction(permissions, 'Leads', 'View');
   const canEditLeads = hasAction(permissions, 'Leads', 'Edit');
@@ -186,21 +187,19 @@ function LeadDetailContent() {
 
   if (!canViewLeads || !lead || !isAuthorized) {
     return (
-      <div className="mx-auto mt-12 max-w-lg rounded-xl border border-rose-200 bg-white p-8 text-center shadow-sm">
-        <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600">
-          <ShieldAlert className="h-6 w-6" />
-        </div>
-        <h1 className="text-lg font-bold text-slate-900">
+      <div className="mx-auto mt-12 max-w-lg rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+        <ShieldAlert className="mx-auto mb-3 h-7 w-7 text-[var(--status-lost)]" />
+        <h1 className="text-[16px] font-semibold text-[var(--text-primary)]">
           {!lead ? 'Lead Not Found' : 'Access Restricted'}
         </h1>
-        <p className="mt-1.5 text-sm text-slate-600">
+        <p className="mt-1.5 text-[13px] text-[var(--text-secondary)]">
           {!lead
             ? `Lead "${leadId}" could not be found in ${workspace.companyName}.`
             : 'You do not have permission or record visibility scope to view this lead.'}
         </p>
         <Link
           href="/leads"
-          className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+          className="mt-5 inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--accent)] px-4 py-2 text-[13px] font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] active:bg-[var(--accent-pressed)]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Leads
@@ -229,6 +228,10 @@ function LeadDetailContent() {
         )
       )
     );
+    toast({
+      title: `Status updated to ${nextStatus}`,
+      variant: 'success',
+    });
   };
 
   const handleSaveEdit = (updated: Lead) => {
@@ -244,6 +247,10 @@ function LeadDetailContent() {
         )
       )
     );
+    toast({
+      title: 'Lead updated',
+      variant: 'success',
+    });
   };
 
   const handleAtomicConvert = (payload: AtomicConversionPayload) => {
@@ -259,10 +266,21 @@ function LeadDetailContent() {
     );
     dispatch(appendHistory(payload.historyRecord));
     dispatch(appendAuditLog(payload.auditLog));
+    toast({
+      title: 'Lead converted',
+      description: payload.deal
+        ? `Created deal "${payload.deal.dealName}"`
+        : `Created contact "${payload.contact.fullName}"`,
+      variant: 'success',
+    });
   };
 
   const handleAddInteraction = (interaction: CustomerInteraction) => {
     dispatch(logInteraction(interaction));
+    toast({
+      title: 'Interaction logged',
+      variant: 'success',
+    });
   };
 
   const handleToggleTaskStatus = (taskId: string) => {
@@ -276,99 +294,94 @@ function LeadDetailContent() {
     canCreateCustomer;
 
   return (
-    <div className="space-y-6">
-      {/* Breadcrumb & Actions */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <Link
-            href="/leads"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-700"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Leads
-          </Link>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-bold text-slate-900">
-              {lead.fullName}
-            </h1>
-            <StatusBadge status={lead.leadStatus} />
-            {lead.convertedAt && (
-              <StatusBadge status="Converted" tone="emerald" />
-            )}
-            {lead.isArchived && <StatusBadge status="Archived" />}
-          </div>
-          <p className="mt-0.5 text-sm text-slate-500">
-            {lead.companyName ?? 'Individual Prospect'} · Source:{' '}
-            {lead.leadSource} · Owner: {getEmployeeName(lead.assignedEmployeeId)}
-          </p>
-        </div>
+    <div className="space-y-5">
+      <div>
+        <Link
+          href="/leads"
+          className="mb-2 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent)] hover:underline"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Back to Leads
+        </Link>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <PermissionGate module="Leads" action="Edit">
-            <button
-              type="button"
-              onClick={() => setEditModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <Edit3 className="h-3.5 w-3.5" />
-              Edit Lead
-            </button>
-          </PermissionGate>
-
-          {canConvertLead && (
-            <button
-              type="button"
-              onClick={() => setConvertModalOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
-            >
-              <ArrowRightLeft className="h-3.5 w-3.5" />
-              Convert Lead
-            </button>
-          )}
-        </div>
+        <PageHeader
+          title={lead.fullName}
+          subtitle={`${lead.companyName ?? 'Individual Prospect'} · Source: ${
+            lead.leadSource
+          } · Owner: ${getEmployeeName(lead.assignedEmployeeId)}`}
+          secondarySlot={
+            <div className="flex items-center gap-2">
+              <StatusDot status={lead.leadStatus} />
+              {lead.convertedAt && <StatusDot status="Converted" tone="won" />}
+              {lead.isArchived && <StatusDot status="Archived" tone="muted" />}
+              <PermissionGate module="Leads" action="Edit">
+                <Button
+                  variant="secondary"
+                  size="md"
+                  icon={<Edit3 className="h-4 w-4" />}
+                  onClick={() => setEditModalOpen(true)}
+                >
+                  Edit
+                </Button>
+              </PermissionGate>
+            </div>
+          }
+          primaryAction={
+            canConvertLead ? (
+              <Button
+                variant="primary"
+                size="md"
+                icon={<ArrowRightLeft className="h-4 w-4" />}
+                onClick={() => setConvertModalOpen(true)}
+              >
+                Convert Lead
+              </Button>
+            ) : undefined
+          }
+        />
       </div>
 
       {/* Converted Banner */}
       {lead.convertedAt && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--accent-tint)] p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-                Lead Atomically Converted
+              <p className="text-xs font-semibold uppercase tracking-wider text-[var(--accent)]">
+                Lead Converted
               </p>
-              <p className="mt-0.5 text-xs text-emerald-700">
-                Converted on {formatDateTime(lead.convertedAt, workspace.timeZone)}{' '}
-                · Audit entries recorded ({auditLogs.length} total workspace
-                audit events)
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                Converted on {formatDateTime(lead.convertedAt, workspace.timeZone)}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {convertedCompany && (
                 <Link
                   href={`/customers/${convertedCompany.id}`}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
                 >
-                  <Building2 className="h-3.5 w-3.5" />
+                  <Building2 className="h-3.5 w-3.5 text-[var(--accent)]" />
                   {convertedCompany.companyName}
                 </Link>
               )}
               {convertedContact && (
-                <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700">
-                  <User className="h-3.5 w-3.5 text-emerald-600" />
+                <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)]">
+                  <User className="h-3.5 w-3.5" />
                   {convertedContact.fullName}
                 </span>
               )}
               {convertedDeal && (
                 <Link
                   href={`/deals/${convertedDeal.id}`}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                  className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--accent)] hover:underline"
                 >
                   <Briefcase className="h-3.5 w-3.5" />
                   {convertedDeal.dealName} (
-                  {formatCurrency(
-                    convertedDeal.dealValue,
-                    workspace.currencyCode
-                  )}
+                  <span className="tabular-nums">
+                    {formatCurrency(
+                      convertedDeal.dealValue,
+                      workspace.currencyCode
+                    )}
+                  </span>
                   )
                 </Link>
               )}
@@ -378,8 +391,8 @@ function LeadDetailContent() {
       )}
 
       {/* Status Pipeline Stepper */}
-      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+      <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+        <p className="mb-3 text-xs font-medium uppercase tracking-wider text-[var(--text-muted)]">
           Lead Qualification Pipeline
         </p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
@@ -393,12 +406,12 @@ function LeadDetailContent() {
                 type="button"
                 disabled={disabled}
                 onClick={() => handleStatusChange(step)}
-                className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                className={`rounded-[var(--radius-sm)] border px-3 py-2 text-xs font-medium transition-colors duration-[var(--duration-fast)] ${
                   isActive
-                    ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                    ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-foreground)]'
                     : disabled
-                    ? 'cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400'
-                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700'
+                    ? 'cursor-not-allowed border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-muted)]'
+                    : 'cursor-pointer border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-primary)] hover:border-[var(--accent)] hover:text-[var(--accent)]'
                 }`}
               >
                 {step}
@@ -409,56 +422,60 @@ function LeadDetailContent() {
       </div>
 
       {/* Main 360 Grid */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Left: Overview & Linked Tasks */}
-        <div className="space-y-6 lg:col-span-5">
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="text-sm font-semibold text-slate-900">
+        <div className="space-y-5 lg:col-span-5">
+          <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+            <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
               Lead Details
             </h2>
-            <dl className="mt-4 space-y-3 text-xs">
+            <dl className="mt-4 space-y-3 text-[13px]">
               <div className="flex items-center justify-between gap-2">
-                <dt className="inline-flex items-center gap-1.5 text-slate-500">
-                  <Mail className="h-3.5 w-3.5" />
+                <dt className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+                  <Mail className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                   Email
                 </dt>
-                <dd className="font-medium text-slate-900">
+                <dd className="font-medium text-[var(--text-primary)]">
                   {lead.emailAddress}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <dt className="inline-flex items-center gap-1.5 text-slate-500">
-                  <Phone className="h-3.5 w-3.5" />
+                <dt className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+                  <Phone className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                   Phone
                 </dt>
-                <dd className="font-medium text-slate-900">
+                <dd className="font-medium text-[var(--text-primary)]">
                   {lead.phoneNumber ?? '—'}
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <dt className="inline-flex items-center gap-1.5 text-slate-500">
-                  <Building2 className="h-3.5 w-3.5" />
+                <dt className="inline-flex items-center gap-1.5 text-[var(--text-secondary)]">
+                  <Building2 className="h-3.5 w-3.5 text-[var(--text-muted)]" />
                   Company
                 </dt>
-                <dd className="font-medium text-slate-900">
+                <dd className="font-medium text-[var(--text-primary)]">
                   {lead.companyName ?? '—'}
                 </dd>
               </div>
-              <div className="border-t border-slate-100 pt-3">
-                <dt className="text-slate-500">Service Interested</dt>
-                <dd className="mt-1 font-semibold text-slate-900">
+              <div className="border-t border-[var(--border)] pt-3">
+                <dt className="text-xs text-[var(--text-secondary)]">
+                  Service Interested
+                </dt>
+                <dd className="mt-1 font-medium text-[var(--text-primary)]">
                   {lead.serviceInterested}
                 </dd>
               </div>
               {lead.additionalNotes && (
-                <div className="border-t border-slate-100 pt-3">
-                  <dt className="text-slate-500">Additional Notes</dt>
-                  <dd className="mt-1 rounded-lg bg-slate-50 p-3 text-slate-700">
+                <div className="border-t border-[var(--border)] pt-3">
+                  <dt className="text-xs text-[var(--text-secondary)]">
+                    Additional Notes
+                  </dt>
+                  <dd className="mt-1 rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] p-3 text-xs text-[var(--text-primary)]">
                     {lead.additionalNotes}
                   </dd>
                 </div>
               )}
-              <div className="border-t border-slate-100 pt-3 text-[11px] text-slate-400">
+              <div className="border-t border-[var(--border)] pt-3 text-[11px] text-[var(--text-muted)]">
                 Created {formatDateTime(lead.createdAt, workspace.timeZone)} by{' '}
                 {getEmployeeName(lead.createdBy)}
               </div>
@@ -466,25 +483,25 @@ function LeadDetailContent() {
           </div>
 
           {/* Linked Tasks */}
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900">
+              <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
                 Linked Tasks ({linkedTasks.length})
               </h2>
               <Link
                 href="/tasks"
-                className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
+                className="text-xs font-medium text-[var(--accent)] hover:underline"
               >
                 All Tasks
               </Link>
             </div>
 
             {linkedTasks.length === 0 ? (
-              <p className="py-4 text-center text-xs text-slate-500">
+              <p className="py-4 text-center text-xs text-[var(--text-muted)]">
                 No tasks linked to this lead.
               </p>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2.5">
                 {linkedTasks.map((task) => {
                   const done = task.status === 'Completed';
                   const overdue = isTaskOverdue(task.dueAt, task.status, now);
@@ -492,38 +509,36 @@ function LeadDetailContent() {
                   return (
                     <div
                       key={task.id}
-                      className="flex items-start gap-2.5 rounded-lg border border-slate-100 bg-slate-50/70 p-3"
+                      className="flex items-start gap-2.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3"
                     >
                       <button
                         type="button"
                         onClick={() => handleToggleTaskStatus(task.id)}
-                        className="mt-0.5 text-slate-400 hover:text-indigo-600"
+                        className="mt-0.5 text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
                       >
                         {done ? (
-                          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                          <CheckCircle2 className="h-4 w-4 text-[var(--status-won)]" />
                         ) : (
                           <Circle className="h-4 w-4" />
                         )}
                       </button>
                       <div className="min-w-0 flex-1">
                         <p
-                          className={`text-xs font-semibold ${
+                          className={`text-xs font-medium ${
                             done
-                              ? 'text-slate-400 line-through'
-                              : 'text-slate-900'
+                              ? 'text-[var(--text-muted)] line-through'
+                              : 'text-[var(--text-primary)]'
                           }`}
                         >
                           {task.taskTitle}
                         </p>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
                           <span className="inline-flex items-center gap-1">
                             <Clock className="h-3 w-3" />
                             {formatDateTime(task.dueAt, workspace.timeZone)}
                           </span>
-                          {overdue && (
-                            <StatusBadge status="Overdue" tone="rose" />
-                          )}
-                          <StatusBadge status={task.priority} />
+                          {overdue && <StatusDot status="Overdue" tone="lost" />}
+                          <StatusDot status={task.priority} />
                         </div>
                       </div>
                     </div>
@@ -534,7 +549,7 @@ function LeadDetailContent() {
           </div>
         </div>
 
-        {/* Right: ActivityTimeline (Interactions & Append-Only History) */}
+        {/* Right: ActivityTimeline */}
         <div className="lg:col-span-7">
           <ActivityTimeline
             histories={leadHistories}
@@ -583,7 +598,13 @@ function LeadDetailContent() {
 
 export default function LeadDetailPage() {
   return (
-    <Suspense fallback={<div className="p-6 text-sm text-slate-500">Loading...</div>}>
+    <Suspense
+      fallback={
+        <div className="p-6 text-[13px] text-[var(--text-secondary)]">
+          Loading...
+        </div>
+      }
+    >
       <LeadDetailContent />
     </Suspense>
   );

@@ -237,22 +237,22 @@ export function DashboardFilterBar({
             setIsCalendarOpen((prev) => !prev);
             setIsEmployeeOpen(false);
           }}
-          className={`relative inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${isCalendarOpen || dateRange !== 'all'
-            ? 'border-indigo-300 bg-indigo-50 text-indigo-600'
-            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+          className={`relative inline-flex h-9 w-9 min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-md)] border transition-colors cursor-pointer sm:min-h-0 sm:min-w-0 ${isCalendarOpen || dateRange !== 'all'
+            ? 'border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent-text)]'
+            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]'
             }`}
         >
           <Calendar className="h-4 w-4" />
           {dateRange !== 'all' && (
-            <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-indigo-600" />
+            <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
           )}
         </button>
 
         {isCalendarOpen && (
-          <div className="absolute right-0 top-full z-30 mt-2 w-[320px] rounded-xl border border-slate-200 bg-white p-3 shadow-lg sm:w-[360px]">
+          <div className="absolute right-0 top-full z-30 mt-2 w-[320px] rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-[var(--shadow-popover)] sm:w-[360px]">
             {/* Quick Presets */}
             <div className="mb-3">
-              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                 Quick Range
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -263,9 +263,9 @@ export function DashboardFilterBar({
                       key={opt.value}
                       type="button"
                       onClick={() => handleSelectPreset(opt.value)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${active
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      className={`rounded-[var(--radius-sm)] px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${active
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
+                        : 'bg-[var(--surface-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                         }`}
                     >
                       {opt.label}
@@ -275,8 +275,8 @@ export function DashboardFilterBar({
               </div>
             </div>
 
-            <div className="border-t border-slate-100 pt-3">
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            <div className="border-t border-[var(--border)] pt-3">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                 Calendar Date Selection
               </p>
 
@@ -286,11 +286,11 @@ export function DashboardFilterBar({
                   type="button"
                   aria-label="Previous month"
                   onClick={handlePrevMonth}
-                  className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-sm)] p-1 text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] sm:min-h-0 sm:min-w-0 cursor-pointer"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
-                <span className="text-xs font-semibold text-slate-800">
+                <span className="text-xs font-semibold text-[var(--text-primary)]">
                   {viewMonth
                     ? `${MONTH_NAMES[viewMonth.month]} ${viewMonth.year}`
                     : ''}
@@ -299,14 +299,14 @@ export function DashboardFilterBar({
                   type="button"
                   aria-label="Next month"
                   onClick={handleNextMonth}
-                  className="rounded-md p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-sm)] p-1 text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] sm:min-h-0 sm:min-w-0 cursor-pointer"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
 
               {/* Weekday Headers */}
-              <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-slate-400">
+              <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-[var(--text-muted)]">
                 {WEEKDAY_LABELS.map((day) => (
                   <div key={day} className="py-1">
                     {day}
@@ -334,11 +334,11 @@ export function DashboardFilterBar({
                       key={cell.ymd}
                       type="button"
                       onClick={() => handleCalendarDayClick(cell.ymd)}
-                      className={`h-7 rounded-md text-xs font-medium transition-colors ${isStart || isEnd
-                        ? 'bg-indigo-600 text-white'
+                      className={`h-7 rounded-[var(--radius-sm)] text-xs font-medium transition-colors cursor-pointer ${isStart || isEnd
+                        ? 'bg-[var(--accent)] text-[var(--accent-foreground)]'
                         : isInRange
-                          ? 'bg-indigo-100 text-indigo-800'
-                          : 'text-slate-700 hover:bg-slate-100'
+                          ? 'bg-[var(--accent-tint)] text-[var(--accent-text)]'
+                          : 'text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]'
                         }`}
                     >
                       {cell.day}
@@ -350,7 +350,7 @@ export function DashboardFilterBar({
               {/* Direct From / To Inputs */}
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">
                     From
                   </label>
                   <input
@@ -360,11 +360,11 @@ export function DashboardFilterBar({
                     onChange={(e) =>
                       handleDateInputChange('startDate', e.target.value)
                     }
-                    className="w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-700 outline-none focus:border-indigo-500 focus:bg-white"
+                    className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)] focus:bg-[var(--surface)]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-500">
+                  <label className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">
                     To
                   </label>
                   <input
@@ -374,19 +374,19 @@ export function DashboardFilterBar({
                     onChange={(e) =>
                       handleDateInputChange('endDate', e.target.value)
                     }
-                    className="w-full rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-700 outline-none focus:border-indigo-500 focus:bg-white"
+                    className="w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-2 py-1 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)] focus:bg-[var(--surface)]"
                   />
                 </div>
               </div>
 
               <div className="mt-2.5 flex items-center justify-between">
-                <span className="text-[11px] text-slate-400">
+                <span className="text-[11px] text-[var(--text-muted)]">
                   {dateTooltip}
                 </span>
                 <button
                   type="button"
                   onClick={() => setIsCalendarOpen(false)}
-                  className="rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
+                  className="rounded-[var(--radius-sm)] bg-[var(--accent)] px-2.5 py-1 text-xs font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] cursor-pointer"
                 >
                   Done
                 </button>
@@ -407,20 +407,20 @@ export function DashboardFilterBar({
             setIsEmployeeOpen((prev) => !prev);
             setIsCalendarOpen(false);
           }}
-          className={`relative inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${isEmployeeOpen || employeeId !== 'all'
-            ? 'border-indigo-300 bg-indigo-50 text-indigo-600'
-            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+          className={`relative inline-flex h-9 w-9 min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-md)] border transition-colors cursor-pointer sm:min-h-0 sm:min-w-0 ${isEmployeeOpen || employeeId !== 'all'
+            ? 'border-[var(--accent-border)] bg-[var(--accent-tint)] text-[var(--accent-text)]'
+            : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]'
             }`}
         >
           <Users className="h-4 w-4" />
           {employeeId !== 'all' && (
-            <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-indigo-600" />
+            <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
           )}
         </button>
 
         {isEmployeeOpen && (
-          <div className="absolute right-0 top-full z-30 mt-2 w-60 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
-            <p className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+          <div className="absolute right-0 top-full z-30 mt-2 w-60 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-popover)]">
+            <p className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
               Filter by Employee
             </p>
             <div className="max-h-60 overflow-y-auto">
@@ -430,9 +430,9 @@ export function DashboardFilterBar({
                   onEmployeeChange('all');
                   setIsEmployeeOpen(false);
                 }}
-                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${employeeId === 'all'
-                  ? 'bg-indigo-50 text-indigo-700'
-                  : 'text-slate-700 hover:bg-slate-100'
+                className={`flex w-full items-center justify-between rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-xs font-medium transition-colors cursor-pointer ${employeeId === 'all'
+                  ? 'bg-[var(--accent-tint)] text-[var(--accent-text)]'
+                  : 'text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]'
                   }`}
               >
                 <span>
@@ -447,9 +447,9 @@ export function DashboardFilterBar({
                     onEmployeeChange(emp.id);
                     setIsEmployeeOpen(false);
                   }}
-                  className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs font-medium transition-colors ${employeeId === emp.id
-                    ? 'bg-indigo-50 text-indigo-700'
-                    : 'text-slate-700 hover:bg-slate-100'
+                  className={`flex w-full items-center justify-between rounded-[var(--radius-sm)] px-2.5 py-1.5 text-left text-xs font-medium transition-colors cursor-pointer ${employeeId === emp.id
+                    ? 'bg-[var(--accent-tint)] text-[var(--accent-text)]'
+                    : 'text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]'
                     }`}
                 >
                   <span className="truncate">{emp.fullName}</span>
@@ -467,7 +467,7 @@ export function DashboardFilterBar({
           aria-label="Reset filters"
           title="Reset filters"
           onClick={onReset}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900"
+          className="inline-flex h-9 w-9 min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] sm:min-h-0 sm:min-w-0 cursor-pointer"
         >
           <RotateCcw className="h-4 w-4" />
         </button>

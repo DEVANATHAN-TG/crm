@@ -15,6 +15,7 @@ import {
   selectCurrentPermissions,
   selectCurrentUser,
 } from '@/store/rbac';
+import { Button, Input, Select } from '@/components/ui';
 
 interface DealFormModalProps {
   isOpen: boolean;
@@ -151,21 +152,22 @@ export function DealFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4">
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">
+            <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
               {isEditing ? 'Edit Deal' : 'Create New Deal'}
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-[12px] text-[var(--text-secondary)]">
               {workspace.companyName} · Amounts in {workspace.currencyCode}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Close modal"
+            className="rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -174,171 +176,116 @@ export function DealFormModal({
         <form onSubmit={handleSubmit} className="space-y-4 p-6">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Deal Title <span className="text-rose-500">*</span>
-              </label>
-              <input
+              <Input
+                label="Deal Title *"
                 type="text"
                 required
                 value={dealName}
                 onChange={(e) => setDealName(e.target.value)}
                 placeholder="e.g., Vertex 24x7 Managed NOC & Helpdesk"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
               />
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Company <span className="text-rose-500">*</span>
-              </label>
-              <select
-                required
-                value={companyId}
-                onChange={(e) => setCompanyId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              >
-                {activeCompanies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.companyName}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              label="Company *"
+              required
+              value={companyId}
+              onChange={(e) => setCompanyId(e.target.value)}
+              options={activeCompanies.map((c) => ({
+                value: c.id,
+                label: c.companyName,
+              }))}
+            />
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Primary Contact
-              </label>
-              <select
-                value={resolvedContactId}
-                onChange={(e) => setContactId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              >
-                {companyContacts.length === 0 ? (
-                  <option value="">No contacts on company</option>
-                ) : (
-                  companyContacts.map((ct) => (
-                    <option key={ct.id} value={ct.id}>
-                      {ct.fullName}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
+            <Select
+              label="Primary Contact"
+              value={resolvedContactId}
+              onChange={(e) => setContactId(e.target.value)}
+              options={
+                companyContacts.length === 0
+                  ? [{ value: '', label: 'No contacts on company' }]
+                  : companyContacts.map((ct) => ({
+                      value: ct.id,
+                      label: ct.fullName,
+                    }))
+              }
+            />
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Pipeline <span className="text-rose-500">*</span>
-              </label>
-              <select
-                required
-                value={pipelineId}
-                onChange={(e) => setPipelineId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              >
-                {activePipelines.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.pipelineName}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              label="Pipeline *"
+              required
+              value={pipelineId}
+              onChange={(e) => setPipelineId(e.target.value)}
+              options={activePipelines.map((p) => ({
+                value: p.id,
+                label: p.pipelineName,
+              }))}
+            />
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Stage <span className="text-rose-500">*</span>
-              </label>
-              <select
-                required
-                value={resolvedStageId}
-                onChange={(e) => setDealStageId(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              >
-                {pipelineStages.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.stageName} ({s.probability ?? 0}%)
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Select
+              label="Stage *"
+              required
+              value={resolvedStageId}
+              onChange={(e) => setDealStageId(e.target.value)}
+              options={pipelineStages.map((s) => ({
+                value: s.id,
+                label: `${s.stageName} (${s.probability ?? 0}%)`,
+              }))}
+            />
 
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Service / Product <span className="text-rose-500">*</span>
-              </label>
-              <input
+              <Input
+                label="Service / Product *"
                 type="text"
                 required
                 value={serviceProduct}
                 onChange={(e) => setServiceProduct(e.target.value)}
                 placeholder="e.g., Cloud Disaster Recovery"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
               />
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Deal Value ({workspace.currencyCode}){' '}
-                <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="number"
-                min={0}
-                required
-                value={dealValue}
-                onChange={(e) => setDealValue(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              />
-            </div>
+            <Input
+              label={`Deal Value (${workspace.currencyCode}) *`}
+              type="number"
+              min={0}
+              required
+              value={dealValue}
+              onChange={(e) => setDealValue(e.target.value)}
+            />
 
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Expected Closing Date <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="date"
-                required
-                value={expectedClosingDate}
-                onChange={(e) => setExpectedClosingDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-              />
-            </div>
+            <Input
+              label="Expected Closing Date *"
+              type="date"
+              required
+              value={expectedClosingDate}
+              onChange={(e) => setExpectedClosingDate(e.target.value)}
+            />
 
             {canAssign && (
               <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Deal Manager
-                </label>
-                <select
+                <Select
+                  label="Deal Manager"
                   value={assignedEmployeeId}
                   onChange={(e) => setAssignedEmployeeId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600"
-                >
-                  <option value="">Unassigned</option>
-                  {assignableEmployees.map((emp) => (
-                    <option key={emp.id} value={emp.id}>
-                      {emp.fullName} ({emp.designation})
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: 'Unassigned' },
+                    ...assignableEmployees.map((emp) => ({
+                      value: emp.id,
+                      label: `${emp.fullName} (${emp.designation})`,
+                    })),
+                  ]}
+                />
               </div>
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
+            <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-            >
+            </Button>
+            <Button type="submit" variant="primary">
               {isEditing ? 'Save Changes' : 'Create Deal'}
-            </button>
+            </Button>
           </div>
         </form>
       </div>

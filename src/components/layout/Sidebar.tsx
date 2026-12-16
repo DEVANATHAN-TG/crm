@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -34,13 +34,13 @@ interface NavItem {
 }
 
 interface NavGroup {
-  title: string;
+  id: string;
   items: NavItem[];
 }
 
 const NAV_GROUPS: NavGroup[] = [
   {
-    title: 'Overview',
+    id: 'overview',
     items: [
       {
         label: 'Dashboard',
@@ -51,7 +51,7 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    title: 'Sales & Pipeline',
+    id: 'sales',
     items: [
       { label: 'Leads', href: '/leads', module: 'Leads', icon: Users },
       {
@@ -70,7 +70,7 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    title: 'Operations',
+    id: 'operations',
     items: [
       {
         label: 'Tasks & Follow-ups',
@@ -93,7 +93,7 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    title: 'System',
+    id: 'system',
     items: [
       {
         label: 'Notifications',
@@ -111,6 +111,11 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+interface TooltipState {
+  label: string;
+  top: number;
+}
+
 export function Sidebar() {
   const pathname = usePathname();
   const dispatch = useAppDispatch();
@@ -118,6 +123,7 @@ export function Sidebar() {
   const permissions = useAppSelector(selectCurrentPermissions);
   const collapsed = useAppSelector((s) => s.ui.sidebarCollapsed);
   const mobileOpen = useAppSelector((s) => s.ui.mobileSidebarOpen);
+  const [tooltip, setTooltip] = useState<TooltipState | null>(null);
 
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
@@ -126,26 +132,49 @@ export function Sidebar() {
     ),
   })).filter((group) => group.items.length > 0);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        dispatch(setMobileSidebarOpen(false));
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [mobileOpen, dispatch]);
+
+  const showTooltip = (
+    label: string,
+    target: HTMLElement,
+    isMobile: boolean
+  ) => {
+    if (!collapsed || isMobile) return;
+    const rect = target.getBoundingClientRect();
+    setTooltip({ label, top: rect.top + rect.height / 2 });
+  };
+
+  const hideTooltip = () => setTooltip(null);
+
   const renderNavContent = (isMobile: boolean) => (
-    <div className="flex h-full flex-col bg-white text-slate-700">
+    <div className="flex h-full flex-col bg-[var(--surface)] text-[var(--text-secondary)]">
       {/* Brand Header */}
       <div
-        className={`flex h-16 shrink-0 items-center border-b border-slate-200 ${
+        className={`flex h-14 shrink-0 items-center border-b border-[var(--border)] ${
           collapsed && !isMobile
             ? 'justify-center px-2'
-            : 'justify-between px-4'
+            : 'justify-between px-3.5'
         }`}
       >
         {(!collapsed || isMobile) && (
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent)] text-xs font-semibold text-[var(--accent-foreground)]">
               {workspace.companyName.charAt(0)}
             </div>
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-slate-900">
+              <p className="truncate text-[13px] font-semibold leading-tight text-[var(--text-primary)]">
                 {workspace.companyName}
               </p>
-              <p className="truncate text-[11px] text-slate-400">
+              <p className="truncate text-[11px] leading-tight text-[var(--text-muted)]">
                 /{workspace.slug}
               </p>
             </div>
@@ -157,17 +186,20 @@ export function Sidebar() {
             type="button"
             onClick={() => dispatch(setMobileSidebarOpen(false))}
             aria-label="Close navigation"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
         ) : (
           <button
             type="button"
-            onClick={() => dispatch(toggleSidebarCollapsed())}
+            onClick={() => {
+              hideTooltip();
+              dispatch(toggleSidebarCollapsed());
+            }}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="hidden rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-800 lg:inline-flex"
+            className="hidden h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] md:inline-flex"
           >
             {collapsed ? (
               <PanelLeftOpen className="h-4 w-4" />
@@ -178,50 +210,57 @@ export function Sidebar() {
         )}
       </div>
 
-      {/* Grouped Navigation */}
-      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+      {/* Navigation */}
+      <nav
+        aria-label="Main navigation"
+        className="flex-1 space-y-4 overflow-y-auto px-2.5 py-3.5"
+      >
         {visibleGroups.map((group) => (
-          <div key={group.title}>
-            {(!collapsed || isMobile) && (
-              <p className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                {group.title}
-              </p>
-            )}
-            <div className="space-y-0.5">
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const isActive =
-                  pathname === item.href ||
-                  pathname.startsWith(`${item.href}/`);
+          <div key={group.id} className="space-y-0.5">
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const isActive =
+                pathname === item.href ||
+                pathname.startsWith(`${item.href}/`);
 
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => {
-                      if (isMobile) dispatch(setMobileSidebarOpen(false));
-                    }}
-                    title={collapsed && !isMobile ? item.label : undefined}
-                    className={`flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition-colors ${
-                      collapsed && !isMobile ? 'justify-center' : ''
-                    } ${
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => {
+                    if (isMobile) dispatch(setMobileSidebarOpen(false));
+                  }}
+                  onMouseEnter={(e) =>
+                    showTooltip(item.label, e.currentTarget, isMobile)
+                  }
+                  onMouseLeave={hideTooltip}
+                  onFocus={(e) =>
+                    showTooltip(item.label, e.currentTarget, isMobile)
+                  }
+                  onBlur={hideTooltip}
+                  aria-label={collapsed && !isMobile ? item.label : undefined}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`flex items-center gap-2.5 rounded-[var(--radius-sm)] px-2.5 text-[13px] transition-colors duration-[var(--duration-fast)] ${
+                    isMobile ? 'min-h-[44px] py-2.5' : 'h-9'
+                  } ${collapsed && !isMobile ? 'justify-center px-0' : ''} ${
+                    isActive
+                      ? 'bg-[var(--accent-tint)] font-semibold text-[var(--accent-text)]'
+                      : 'font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Icon
+                    className={`h-4 w-4 shrink-0 ${
                       isActive
-                        ? 'bg-indigo-50 font-semibold text-indigo-700'
-                        : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                        ? 'text-[var(--accent-text)]'
+                        : 'text-[var(--text-muted)]'
                     }`}
-                  >
-                    <Icon
-                      className={`h-4 w-4 shrink-0 ${
-                        isActive ? 'text-indigo-600' : 'text-slate-400'
-                      }`}
-                    />
-                    {(!collapsed || isMobile) && (
-                      <span className="truncate">{item.label}</span>
-                    )}
-                  </Link>
-                );
-              })}
-            </div>
+                  />
+                  {(!collapsed || isMobile) && (
+                    <span className="truncate">{item.label}</span>
+                  )}
+                </Link>
+              );
+            })}
           </div>
         ))}
       </nav>
@@ -232,21 +271,36 @@ export function Sidebar() {
     <>
       {/* Desktop Sidebar */}
       <aside
-        className={`hidden h-screen shrink-0 border-r border-slate-200 bg-white transition-all duration-200 lg:block ${
-          collapsed ? 'w-[72px]' : 'w-64'
+        className={`hidden h-screen shrink-0 border-r border-[var(--border)] bg-[var(--surface)] transition-[width] duration-200 ease-[var(--ease-out)] md:block ${
+          collapsed ? 'w-[64px]' : 'w-[232px]'
         }`}
       >
         {renderNavContent(false)}
       </aside>
 
+      {/* Collapsed icon tooltip */}
+      {collapsed && tooltip && (
+        <div
+          role="tooltip"
+          style={{ top: tooltip.top }}
+          className="pointer-events-none fixed left-[72px] z-50 hidden -translate-y-1/2 whitespace-nowrap rounded-[var(--radius-sm)] bg-[var(--text-primary)] px-2.5 py-1 text-xs font-medium text-[var(--surface)] shadow-[var(--shadow-popover)] md:block"
+        >
+          {tooltip.label}
+        </div>
+      )}
+
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+        <div className="fixed inset-0 z-50 flex md:hidden">
           <div
-            className="fixed inset-0 bg-slate-900/40"
+            aria-hidden="true"
+            className="fixed inset-0 bg-[var(--backdrop)] transition-opacity duration-200"
             onClick={() => dispatch(setMobileSidebarOpen(false))}
           />
-          <aside className="relative z-10 h-full w-64 border-r border-slate-200 bg-white shadow-xl">
+          <aside
+            aria-label="Mobile navigation"
+            className="relative z-10 h-full w-[264px] max-w-[85vw] border-r border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-drawer)]"
+          >
             {renderNavContent(true)}
           </aside>
         </div>
