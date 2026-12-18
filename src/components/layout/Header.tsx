@@ -14,6 +14,7 @@ import {
 } from '@/store/rbac';
 import { Select, openCommandPalette } from '@/components/ui';
 import { ThemeSwitch } from '@/components/theme/ThemeSwitch';
+import { authApi } from '@/lib/api/auth';
 import { NotificationBell } from './NotificationBell';
 
 export function Header() {
@@ -26,7 +27,9 @@ export function Header() {
 
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
-  const isDev = process.env.NODE_ENV === 'development';
+  const isDev =
+    process.env.NODE_ENV === 'development' &&
+    process.env.NEXT_PUBLIC_USE_MOCK === 'true';
 
   useEffect(() => {
     if (!userMenuOpen) return;
@@ -51,8 +54,13 @@ export function Header() {
     };
   }, [userMenuOpen]);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setUserMenuOpen(false);
+    try {
+      await authApi.logout();
+    } catch {
+      // Proceed with local sign-out even if the network request fails
+    }
     dispatch(logout());
     router.push('/login');
   };

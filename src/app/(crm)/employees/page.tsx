@@ -1,9 +1,10 @@
 'use client';
 
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
+  AlertCircle,
   Archive,
   Edit3,
   ExternalLink,
@@ -11,6 +12,7 @@ import {
   GitBranch,
   LayoutList,
   MailCheck,
+  RefreshCw,
   RotateCcw,
   Search,
   ShieldAlert,
@@ -19,25 +21,25 @@ import {
   UserCog,
   X,
 } from 'lucide-react';
-import { AuthAccount, Employee } from '@/types/crm';
-import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { AuthAccount, Employee, ReportingHierarchy, UserPermissions } from '@/types/crm';
+import { useAppSelector } from '@/store/hooks';
 import {
   buildEmptyZeroInheritancePermissions,
-  canAccessRecord,
   getDirectReportIds,
   hasAction,
   hasAuthority,
   isActivationExpired,
   selectCurrentPermissions,
-  selectCurrentUser,
   wouldCreateHierarchyCycle,
 } from '@/store/rbac';
 import {
-  toggleArchiveEmployee,
-  updateAuthAccount,
-  updateReportingManager,
-} from '@/store/slices/employeeSlice';
-import { appendAuditLog } from '@/store/slices/crmSlice';
+  employeesApi,
+  flattenHierarchyNodes,
+  mapDetailToFrontend,
+  mapListItemToFrontend,
+} from '@/lib/api/employees';
+import { ApiError } from '@/lib/api/client';
+import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
 import { formatDateTime, formatRelativeTime } from '@/lib/formatters';
 import { PageHeader } from '@/components/layout/PageHeader';
 import {
@@ -64,23 +66,13 @@ type AuthStatusFilter = 'All' | 'Active' | 'Pending' | 'Deactivated';
 type ViewMode = 'table' | 'tree';
 
 function EmployeesDirectoryContent() {
-  const dispatch = useAppDispatch();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { toast } = useToast();
 
   const workspace = useAppSelector((s) => s.workspace.workspace);
-  const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
-  const employees = useAppSelector((s) => s.employees.employees);
-  const authAccounts = useAppSelector((s) => s.employees.authAccounts);
-  const reportingHierarchy = useAppSelector(
-    (s) => s.employees.reportingHierarchy
-  );
-  const userPermissionsMap = useAppSelector(
-    (s) => s.permissions.userPermissionsMap
-  );
 
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
@@ -108,17 +100,160 @@ function EmployeesDirectoryContent() {
 
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<AuthStatusFilter>('All');
   const [showArchived, setShowArchived] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [authAccounts, setAuthAccounts] = useState<AuthAccount[]>([]);
+  const [totalItems, setTotalItems] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [isForbidden, setIsForbidden] = useState(false);
+
+  const [treeEmployees, setTreeEmployees] = useState<Employee[]>([]);
+  const [treeHierarchy, setTreeHierarchy] = useState<ReportingHierarchy[]>([]);
+  const [isTreeLoading, setIsTreeLoading] = useState(false);
+
+  const { employees: employeeOptions, reload: reloadOptions } = useEmployeeOptions();
+
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [archiveTarget, setArchiveTarget] = useState<Employee | null>(null);
   const [reassignTarget, setReassignTarget] = useState<Employee | null>(null);
   const [selectedSupervisorId, setSelectedSupervisorId] = useState<string>('');
+  const [isMutating, setIsMutating] = useState(false);
 
   const drawerEmployeeId = searchParams.get('employee');
+  const [drawerDetail, setDrawerDetail] = useState<{
+    employee: Employee;
+    authAccount: AuthAccount | null;
+    supervisorEmployeeId: string | null;
+    permissions?: UserPermissions;
+  } | null>(null);
+
+  const [reloadTick, setReloadTick] = useState(0);
+  const [treeReloadTick, setTreeReloadTick] = useState(0);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
+    if (!canViewEmployees) return;
+
+    let active = true;
+    employeesApi
+      .listEmployees({
+        page,
+        limit: pageSize,
+        search: debouncedSearch || undefined,
+        isArchived: showArchived,
+        accountStatus: statusFilter === 'All' ? undefined : statusFilter,
+      })
+      .then(({ items, meta }) => {
+        if (!active) return;
+        const mapped = items.map(mapListItemToFrontend);
+        setEmployees(mapped.map((m) => m.employee));
+        setAuthAccounts(
+          mapped
+            .map((m) => m.authAccount)
+            .filter((a): a is AuthAccount => a !== null)
+        );
+        setTotalItems(meta.total);
+        setFetchError(null);
+        setIsForbidden(false);
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiError) {
+          if (err.status === 403) {
+            setIsForbidden(true);
+          } else {
+            setFetchError(err.message);
+          }
+        } else {
+          setFetchError('Failed to load employees.');
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [canViewEmployees, page, pageSize, debouncedSearch, showArchived, statusFilter, reloadTick]);
+
+  useEffect(() => {
+    if (viewMode !== 'tree' || !canViewEmployees) return;
+
+    let active = true;
+    employeesApi
+      .getHierarchy()
+      .then((res) => {
+        if (!active) return;
+        const flat = flattenHierarchyNodes(res.nodes);
+        setTreeEmployees(flat.employees);
+        setTreeHierarchy(flat.reportingHierarchy);
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiError && err.status === 403) {
+          setIsForbidden(true);
+        } else {
+          setFetchError(
+            err instanceof ApiError ? err.message : 'Failed to load hierarchy.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setIsTreeLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [viewMode, canViewEmployees, treeReloadTick]);
+
+  useEffect(() => {
+    if (!drawerEmployeeId || !canViewEmployees) return;
+
+    let active = true;
+    employeesApi
+      .getEmployee(drawerEmployeeId)
+      .then((dto) => {
+        if (!active) return;
+        const mapped = mapDetailToFrontend(dto);
+        setDrawerDetail({
+          employee: mapped.employee,
+          authAccount: mapped.authAccount,
+          supervisorEmployeeId: mapped.supervisorEmployeeId,
+          permissions: mapped.permissions,
+        });
+      })
+      .catch(() => {
+        if (active) setDrawerDetail(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [drawerEmployeeId, canViewEmployees]);
+
+  const refreshAll = useCallback(() => {
+    setIsLoading(true);
+    setReloadTick((t) => t + 1);
+    if (viewMode === 'tree') {
+      setIsTreeLoading(true);
+      setTreeReloadTick((t) => t + 1);
+    }
+    reloadOptions();
+  }, [viewMode, reloadOptions]);
 
   const openDrawer = (empId: string) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -143,75 +278,16 @@ function EmployeesDirectoryContent() {
 
   const employeeById = useMemo(() => {
     const map = new Map<string, Employee>();
+    for (const emp of employeeOptions) {
+      map.set(emp.id, emp);
+    }
     for (const emp of employees) {
       map.set(emp.id, emp);
     }
     return map;
-  }, [employees]);
+  }, [employeeOptions, employees]);
 
-  const scopedEmployees = useMemo(() => {
-    return employees.filter((emp) =>
-      canAccessRecord({
-        permissions,
-        currentUserId: currentUser.id,
-        module: 'Employees',
-        ownerId: emp.id,
-        assignedToId: emp.id,
-        reportingHierarchy,
-        employees,
-      })
-    );
-  }, [employees, permissions, currentUser.id, reportingHierarchy]);
-
-  const drawerEmployee = useMemo(
-    () =>
-      drawerEmployeeId
-        ? scopedEmployees.find((e) => e.id === drawerEmployeeId) ?? null
-        : null,
-    [scopedEmployees, drawerEmployeeId]
-  );
-
-  const filteredEmployees = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-
-    return scopedEmployees
-      .filter((emp) => {
-        if (!showArchived && emp.isArchived) return false;
-
-        const auth = authByEmployeeId.get(emp.id);
-        const status = auth?.status ?? emp.accountStatus;
-        if (statusFilter !== 'All' && status !== statusFilter) return false;
-
-        if (q) {
-          const matchesName = emp.fullName.toLowerCase().includes(q);
-          const matchesEmail = emp.email.toLowerCase().includes(q);
-          const matchesDesignation = (emp.designation ?? '')
-            .toLowerCase()
-            .includes(q);
-          if (!matchesName && !matchesEmail && !matchesDesignation) {
-            return false;
-          }
-        }
-
-        return true;
-      })
-      .sort((a, b) => a.fullName.localeCompare(b.fullName));
-  }, [
-    scopedEmployees,
-    showArchived,
-    authByEmployeeId,
-    statusFilter,
-    searchQuery,
-  ]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredEmployees.length / pageSize));
-  const safePage = Math.min(page, totalPages);
-  const paginatedEmployees = useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    return filteredEmployees.slice(start, start + pageSize);
-  }, [filteredEmployees, safePage, pageSize]);
-
-  const handleAuthAction = (
+  const handleAuthAction = async (
     emp: Employee,
     action: 'Activate' | 'Deactivate' | 'ResendInvite'
   ) => {
@@ -224,36 +300,37 @@ function EmployeesDirectoryContent() {
       return;
     }
 
-    const nowMs = Date.now();
-    dispatch(
-      updateAuthAccount({
-        employeeId: emp.id,
-        action,
-        nowMs,
-        nowIso: new Date(nowMs).toISOString(),
-      })
-    );
-    dispatch(
-      appendAuditLog({
-        actorId: currentUser.id,
-        action:
-          action === 'Activate'
-            ? 'AUTH_ACTIVATED'
-            : action === 'Deactivate'
-              ? 'AUTH_DEACTIVATED'
-              : 'AUTH_INVITE_RESENT',
-        targetCollection: 'auth_accounts',
-        targetId: authByEmployeeId.get(emp.id)?.id ?? emp.id,
-        newValue: `${emp.fullName} (${emp.email})`,
-      })
-    );
-
-    const labelMap = {
-      Activate: `Reactivated ${emp.fullName}`,
-      Deactivate: `Deactivated ${emp.fullName}`,
-      ResendInvite: `Resent activation invite to ${emp.email}`,
-    };
-    toast({ title: labelMap[action], variant: 'success' });
+    setIsMutating(true);
+    try {
+      if (action === 'ResendInvite') {
+        const res = await employeesApi.createLoginAccount(emp.id, 'Resend');
+        toast({
+          title: `Resent activation invite to ${emp.email}`,
+          description: res.activateUrl
+            ? `Dev link: ${res.activateUrl}`
+            : undefined,
+          variant: 'success',
+        });
+      } else {
+        await employeesApi.updateLoginAccount(emp.id, action);
+        toast({
+          title:
+            action === 'Activate'
+              ? `Reactivated ${emp.fullName}`
+              : `Deactivated ${emp.fullName}`,
+          variant: 'success',
+        });
+      }
+      await refreshAll();
+    } catch (err) {
+      toast({
+        title: 'Action failed',
+        description: err instanceof ApiError ? err.message : 'Unable to update login account.',
+        variant: 'error',
+      });
+    } finally {
+      setIsMutating(false);
+    }
   };
 
   const openReassignModal = (emp: Employee) => {
@@ -261,59 +338,36 @@ function EmployeesDirectoryContent() {
     setSelectedSupervisorId(emp.supervisorEmployeeId ?? '');
   };
 
-  const handleReassignSubmit = (e: React.FormEvent) => {
+  const handleReassignSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!reassignTarget) return;
 
-    const newSup = selectedSupervisorId || undefined;
-    if (
-      newSup &&
-      wouldCreateHierarchyCycle(reassignTarget.id, newSup, reportingHierarchy)
-    ) {
+    const newSup = selectedSupervisorId || null;
+    setIsMutating(true);
+    try {
+      await employeesApi.setSupervisor(reassignTarget.id, newSup);
+      const mgrName = newSup
+        ? employeeById.get(newSup)?.fullName ?? 'Selected Manager'
+        : 'Top-Level (No Manager)';
       toast({
-        title: 'Cycle detected',
-        description:
-          'Cannot assign this manager because it would create a reporting cycle.',
+        title: 'Reporting manager updated',
+        description: `${reassignTarget.fullName} now reports to ${mgrName}.`,
+        variant: 'success',
+      });
+      setReassignTarget(null);
+      await refreshAll();
+    } catch (err) {
+      toast({
+        title: 'Unable to update manager',
+        description: err instanceof ApiError ? err.message : 'Failed to update reporting manager.',
         variant: 'error',
       });
-      return;
+    } finally {
+      setIsMutating(false);
     }
-
-    const prevMgr = reassignTarget.supervisorEmployeeId
-      ? employeeById.get(reassignTarget.supervisorEmployeeId)?.fullName ??
-        reassignTarget.supervisorEmployeeId
-      : 'Top-Level';
-    const mgrName = newSup
-      ? employeeById.get(newSup)?.fullName ?? 'Selected Manager'
-      : 'Top-Level (No Manager)';
-
-    dispatch(
-      updateReportingManager({
-        employeeId: reassignTarget.id,
-        newSupervisorId: newSup,
-        updatedBy: currentUser.id,
-      })
-    );
-    dispatch(
-      appendAuditLog({
-        actorId: currentUser.id,
-        action: 'HIERARCHY_UPDATED',
-        targetCollection: 'reporting_hierarchies',
-        targetId: reassignTarget.id,
-        previousValue: prevMgr,
-        newValue: mgrName,
-      })
-    );
-
-    toast({
-      title: 'Reporting manager updated',
-      description: `${reassignTarget.fullName} now reports to ${mgrName}.`,
-      variant: 'success',
-    });
-    setReassignTarget(null);
   };
 
-  const handleArchiveConfirm = () => {
+  const handleArchiveConfirm = async () => {
     if (!archiveTarget) return;
     const target = archiveTarget;
 
@@ -327,40 +381,27 @@ function EmployeesDirectoryContent() {
       return;
     }
 
-    const wasArchived = Boolean(target.isArchived);
-    dispatch(toggleArchiveEmployee(target.id));
-    dispatch(
-      appendAuditLog({
-        actorId: currentUser.id,
-        action: wasArchived ? 'EMPLOYEE_RESTORED' : 'EMPLOYEE_ARCHIVED',
-        targetCollection: 'employees',
-        targetId: target.id,
-        previousValue: String(wasArchived),
-        newValue: String(!wasArchived),
-      })
-    );
-    setArchiveTarget(null);
-
-    toast({
-      title: wasArchived
-        ? `Restored ${target.fullName}`
-        : `Archived ${target.fullName}`,
-      variant: 'success',
-      actionLabel: 'Undo',
-      onAction: () => {
-        dispatch(toggleArchiveEmployee(target.id));
-        dispatch(
-          appendAuditLog({
-            actorId: currentUser.id,
-            action: wasArchived ? 'EMPLOYEE_ARCHIVED' : 'EMPLOYEE_RESTORED',
-            targetCollection: 'employees',
-            targetId: target.id,
-            previousValue: String(!wasArchived),
-            newValue: String(wasArchived),
-          })
-        );
-      },
-    });
+    setIsMutating(true);
+    try {
+      if (target.isArchived) {
+        await employeesApi.restoreEmployee(target.id);
+        toast({ title: `Restored ${target.fullName}`, variant: 'success' });
+      } else {
+        await employeesApi.archiveEmployee(target.id);
+        toast({ title: `Archived ${target.fullName}`, variant: 'success' });
+      }
+      setArchiveTarget(null);
+      await refreshAll();
+    } catch (err) {
+      toast({
+        title: 'Operation failed',
+        description: err instanceof ApiError ? err.message : 'Unable to update archive status.',
+        variant: 'error',
+      });
+      setArchiveTarget(null);
+    } finally {
+      setIsMutating(false);
+    }
   };
 
   const filterMenuItems: PopoverMenuItem[] = [
@@ -406,6 +447,7 @@ function EmployeesDirectoryContent() {
 
   const clearFilters = () => {
     setSearchQuery('');
+    setDebouncedSearch('');
     setStatusFilter('All');
     setShowArchived(false);
     setPage(1);
@@ -446,7 +488,7 @@ function EmployeesDirectoryContent() {
           id: 'deactivate',
           label: 'Deactivate account',
           icon: <ShieldOff className="h-3.5 w-3.5" />,
-          disabled: isWorkspaceOwner,
+          disabled: isWorkspaceOwner || isMutating,
           danger: true,
         });
       } else if (authStatus === 'Deactivated') {
@@ -454,12 +496,14 @@ function EmployeesDirectoryContent() {
           id: 'activate',
           label: 'Reactivate account',
           icon: <UserCheck className="h-3.5 w-3.5" />,
+          disabled: isMutating,
         });
       } else if (authStatus === 'Pending') {
         items.push({
           id: 'resend',
           label: 'Resend invite',
           icon: <MailCheck className="h-3.5 w-3.5" />,
+          disabled: isMutating,
         });
       }
     }
@@ -473,7 +517,7 @@ function EmployeesDirectoryContent() {
         ) : (
           <Archive className="h-3.5 w-3.5" />
         ),
-        disabled: isWorkspaceOwner,
+        disabled: isWorkspaceOwner || isMutating,
         danger: !emp.isArchived,
       });
     }
@@ -493,13 +537,13 @@ function EmployeesDirectoryContent() {
         openReassignModal(emp);
         break;
       case 'deactivate':
-        handleAuthAction(emp, 'Deactivate');
+        void handleAuthAction(emp, 'Deactivate');
         break;
       case 'activate':
-        handleAuthAction(emp, 'Activate');
+        void handleAuthAction(emp, 'Activate');
         break;
       case 'resend':
-        handleAuthAction(emp, 'ResendInvite');
+        void handleAuthAction(emp, 'ResendInvite');
         break;
       case 'archive':
         setArchiveTarget(emp);
@@ -618,7 +662,7 @@ function EmployeesDirectoryContent() {
     },
   ];
 
-  if (!canViewEmployees) {
+  if (!canViewEmployees || isForbidden) {
     return (
       <div className="mx-auto max-w-2xl rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
         <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface-subtle)] text-[var(--status-lost)]">
@@ -635,23 +679,26 @@ function EmployeesDirectoryContent() {
     );
   }
 
-  const drawerAuth = drawerEmployee
-    ? authByEmployeeId.get(drawerEmployee.id) ?? null
-    : null;
+  const visibleDrawerDetail =
+    drawerEmployeeId && drawerDetail?.employee.id === drawerEmployeeId
+      ? drawerDetail
+      : null;
+  const drawerEmployee = visibleDrawerDetail?.employee ?? null;
+  const drawerAuth = visibleDrawerDetail?.authAccount ?? null;
   const drawerStatus = drawerEmployee
     ? drawerAuth?.status ?? drawerEmployee.accountStatus
     : 'Active';
   const drawerExpired = drawerEmployee
     ? isActivationExpired(drawerAuth, now)
     : false;
-  const drawerSupervisor = drawerEmployee?.supervisorEmployeeId
-    ? employeeById.get(drawerEmployee.supervisorEmployeeId) ?? null
+  const drawerSupervisor = visibleDrawerDetail?.supervisorEmployeeId
+    ? employeeById.get(visibleDrawerDetail.supervisorEmployeeId) ?? null
     : null;
   const drawerDirectReportsCount = drawerEmployee
-    ? getDirectReportIds(drawerEmployee.id, reportingHierarchy, employees).length
+    ? getDirectReportIds(drawerEmployee.id, treeHierarchy, employeeOptions).length
     : 0;
   const drawerPerms = drawerEmployee
-    ? userPermissionsMap[drawerEmployee.id] ??
+    ? visibleDrawerDetail?.permissions ??
       buildEmptyZeroInheritancePermissions(drawerEmployee.id)
     : null;
 
@@ -694,6 +741,27 @@ function EmployeesDirectoryContent() {
         }
       />
 
+      {fetchError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-4 py-3 text-xs text-[var(--status-lost)]"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{fetchError}</span>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => void refreshAll()}
+            icon={<RefreshCw className="h-3.5 w-3.5" />}
+          >
+            Retry
+          </Button>
+        </div>
+      )}
+
       {/* Search + Filter Bar */}
       <div className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -704,7 +772,7 @@ function EmployeesDirectoryContent() {
                 setSearchQuery(e.target.value);
                 setPage(1);
               }}
-              placeholder="Search by name, email, or designation..."
+              placeholder="Search by name or email..."
               leftIcon={<Search className="h-4 w-4" />}
             />
           </div>
@@ -780,18 +848,38 @@ function EmployeesDirectoryContent() {
 
       {/* Main Content View */}
       {viewMode === 'tree' ? (
-        <OrgHierarchyTree
-          employees={filteredEmployees}
-          authAccounts={authAccounts}
-          reportingHierarchy={reportingHierarchy}
-          now={now}
-          onViewDetails={(emp) => openDrawer(emp.id)}
-          canEdit={canEditEmployees}
-        />
+        isTreeLoading ? (
+          <div className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="h-12 animate-pulse rounded-[var(--radius-sm)] bg-[var(--surface-subtle)]"
+              />
+            ))}
+          </div>
+        ) : (
+          <OrgHierarchyTree
+            employees={treeEmployees}
+            authAccounts={authAccounts}
+            reportingHierarchy={treeHierarchy}
+            now={now}
+            onViewDetails={(emp) => openDrawer(emp.id)}
+            canEdit={canEditEmployees}
+          />
+        )
+      ) : isLoading ? (
+        <div className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+          {Array.from({ length: 5 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="h-12 animate-pulse rounded-[var(--radius-sm)] bg-[var(--surface-subtle)]"
+            />
+          ))}
+        </div>
       ) : (
         <div className="space-y-3">
           <Table
-            data={paginatedEmployees}
+            data={employees}
             columns={columns}
             rowKey={(emp) => emp.id}
             onRowClick={(emp) => openDrawer(emp.id)}
@@ -813,11 +901,11 @@ function EmployeesDirectoryContent() {
               />
             }
           />
-          {filteredEmployees.length > 0 && (
+          {totalItems > 0 && (
             <Pagination
-              page={safePage}
+              page={page}
               pageSize={pageSize}
-              totalItems={filteredEmployees.length}
+              totalItems={totalItems}
               onPageChange={setPage}
               onPageSizeChange={(next) => {
                 setPageSize(next);
@@ -869,9 +957,9 @@ function EmployeesDirectoryContent() {
                   <Button
                     variant="secondary"
                     size="sm"
-                    disabled={drawerEmployee.id === workspace.ownerEmployeeId}
+                    disabled={drawerEmployee.id === workspace.ownerEmployeeId || isMutating}
                     onClick={() =>
-                      handleAuthAction(drawerEmployee, 'Deactivate')
+                      void handleAuthAction(drawerEmployee, 'Deactivate')
                     }
                   >
                     Deactivate
@@ -881,7 +969,8 @@ function EmployeesDirectoryContent() {
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => handleAuthAction(drawerEmployee, 'Activate')}
+                    disabled={isMutating}
+                    onClick={() => void handleAuthAction(drawerEmployee, 'Activate')}
                   >
                     Reactivate
                   </Button>
@@ -890,8 +979,9 @@ function EmployeesDirectoryContent() {
                   <Button
                     variant="secondary"
                     size="sm"
+                    disabled={isMutating}
                     onClick={() =>
-                      handleAuthAction(drawerEmployee, 'ResendInvite')
+                      void handleAuthAction(drawerEmployee, 'ResendInvite')
                     }
                   >
                     Resend Invite
@@ -902,7 +992,7 @@ function EmployeesDirectoryContent() {
                 <Button
                   variant={drawerEmployee.isArchived ? 'secondary' : 'danger'}
                   size="sm"
-                  disabled={drawerEmployee.id === workspace.ownerEmployeeId}
+                  disabled={drawerEmployee.id === workspace.ownerEmployeeId || isMutating}
                   onClick={() => setArchiveTarget(drawerEmployee)}
                 >
                   {drawerEmployee.isArchived ? 'Restore' : 'Archive'}
@@ -914,7 +1004,6 @@ function EmployeesDirectoryContent() {
       >
         {drawerEmployee && drawerPerms && (
           <div className="space-y-5">
-            {/* Status strip */}
             <div className="flex flex-wrap items-center gap-2.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2.5">
               <StatusDot status={drawerStatus} />
               {drawerExpired && (
@@ -932,7 +1021,6 @@ function EmployeesDirectoryContent() {
               )}
             </div>
 
-            {/* Profile Metadata */}
             <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Profile
@@ -971,7 +1059,6 @@ function EmployeesDirectoryContent() {
               </dl>
             </section>
 
-            {/* Auth & Reporting */}
             <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 Access &amp; Reporting
@@ -1006,7 +1093,6 @@ function EmployeesDirectoryContent() {
               </dl>
             </section>
 
-            {/* Zero-Inheritance Permissions Summary */}
             <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -1054,14 +1140,15 @@ function EmployeesDirectoryContent() {
       <InviteEmployeeModal
         isOpen={inviteModalOpen}
         onClose={() => setInviteModalOpen(false)}
-        onInvited={(emp) =>
+        onInvited={(emp) => {
           toast({
             title: `Invited ${emp.fullName}`,
             description:
               'Account created with Pending status and zero inherited permissions.',
             variant: 'success',
-          })
-        }
+          });
+          void refreshAll();
+        }}
       />
 
       {/* Reassign Manager Modal */}
@@ -1094,14 +1181,14 @@ function EmployeesDirectoryContent() {
                 hint="Cycle protection prevents assigning a direct or indirect subordinate as a reporting manager."
               >
                 <option value="">No Reporting Manager (Top-Level)</option>
-                {employees
+                {employeeOptions
                   .filter((e) => !e.isArchived && e.id !== reassignTarget.id)
                   .sort((a, b) => a.fullName.localeCompare(b.fullName))
                   .map((candidate) => {
                     const createsCycle = wouldCreateHierarchyCycle(
                       reassignTarget.id,
                       candidate.id,
-                      reportingHierarchy
+                      treeHierarchy
                     );
                     return (
                       <option
@@ -1127,8 +1214,8 @@ function EmployeesDirectoryContent() {
                 >
                   Cancel
                 </Button>
-                <Button type="submit" variant="primary">
-                  Save Manager
+                <Button type="submit" variant="primary" disabled={isMutating}>
+                  {isMutating ? 'Saving...' : 'Save Manager'}
                 </Button>
               </div>
             </form>
@@ -1140,7 +1227,7 @@ function EmployeesDirectoryContent() {
       <ArchiveConfirmModal
         isOpen={Boolean(archiveTarget)}
         onClose={() => setArchiveTarget(null)}
-        onConfirm={handleArchiveConfirm}
+        onConfirm={() => void handleArchiveConfirm()}
         entityType="Employee"
         entityName={archiveTarget?.fullName ?? ''}
         isCurrentlyArchived={Boolean(archiveTarget?.isArchived)}

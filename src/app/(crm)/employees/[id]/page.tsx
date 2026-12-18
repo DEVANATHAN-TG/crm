@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
@@ -34,54 +34,55 @@ import {
 } from '@/components/employees/employeeHelpers';
 import {
   ActionPermission,
+  AuthAccount,
+  Employee,
   ModuleKey,
+  ModulePermissionRule,
+  ReportingHierarchy,
   UserPermissions,
 } from '@/types/crm';
-import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { useAppSelector } from '@/store/hooks';
 import {
   buildEmptyZeroInheritancePermissions,
-  canAccessRecord,
   getDirectReportIds,
   getSubordinateIds,
   hasAction,
   hasAuthority,
   isActivationExpired,
   selectCurrentPermissions,
-  selectCurrentUser,
   wouldCreateHierarchyCycle,
 } from '@/store/rbac';
 import {
-  AuthAccountAction,
-  toggleArchiveEmployee,
-  updateAuthAccount,
-  updateEmployeeProfile,
-  updateReportingManager,
-} from '@/store/slices/employeeSlice';
-import { updateEmployeePermissions } from '@/store/slices/permissionSlice';
-import { appendAuditLog } from '@/store/slices/crmSlice';
+  employeesApi,
+  flattenHierarchyNodes,
+  mapDetailToFrontend,
+} from '@/lib/api/employees';
+import { ApiError } from '@/lib/api/client';
+import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
 import { formatDateTime, formatRelativeTime } from '@/lib/formatters';
 import { StatusDot, Button } from '@/components/ui';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { ArchiveConfirmModal } from '@/components/shared/ArchiveConfirmModal';
 
 type DetailTab = 'overview' | 'permissions' | 'hierarchy' | 'audit';
+type AuthAccountAction = 'Activate' | 'Deactivate' | 'ResetFailedAttempts' | 'ResendInvite';
+
+const BACKEND_ALLOWED_ACTIONS: readonly ActionPermission[] = [
+  'View',
+  'Create',
+  'Edit',
+  'Delete',
+  'Assign',
+  'Export',
+  'Configure',
+];
 
 function EmployeeDetailContent() {
   const params = useParams<{ id: string }>();
   const employeeId = params?.id ?? '';
-  const dispatch = useAppDispatch();
 
   const workspace = useAppSelector((s) => s.workspace.workspace);
-  const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
-  const employees = useAppSelector((s) => s.employees.employees);
-  const authAccounts = useAppSelector((s) => s.employees.authAccounts);
-  const reportingHierarchy = useAppSelector(
-    (s) => s.employees.reportingHierarchy
-  );
-  const userPermissionsMap = useAppSelector(
-    (s) => s.permissions.userPermissionsMap
-  );
   const auditLogs = useAppSelector((s) => s.crm.auditLogs);
 
   const [now, setNow] = useState<number | null>(null);
@@ -91,38 +92,25 @@ function EmployeeDetailContent() {
   }, []);
 
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
-
-  const employee = useMemo(
-    () => employees.find((e) => e.id === employeeId) ?? null,
-    [employees, employeeId]
+  const [employee, setEmployee] = useState<Employee | null>(null);
+  const [authAccount, setAuthAccount] = useState<AuthAccount | null>(null);
+  const [currentPermissions, setCurrentPermissions] = useState<UserPermissions>(() =>
+    buildEmptyZeroInheritancePermissions(employeeId)
   );
+  const [employeeVersion, setEmployeeVersion] = useState(0);
+  const [isOwnerTargetFlag, setIsOwnerTargetFlag] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isForbiddenError, setIsForbiddenError] = useState(false);
+  const [versionConflict, setVersionConflict] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
 
-  const authAccount = useMemo(
-    () => authAccounts.find((a) => a.employeeId === employeeId) ?? null,
-    [authAccounts, employeeId]
-  );
-
-  const currentPermissions = useMemo(
-    () =>
-      userPermissionsMap[employeeId] ??
-      buildEmptyZeroInheritancePermissions(employeeId),
-    [userPermissionsMap, employeeId]
-  );
+  const [hierarchyEmployees, setHierarchyEmployees] = useState<Employee[]>([]);
+  const [reportingHierarchy, setReportingHierarchy] = useState<ReportingHierarchy[]>([]);
+  const { employees: employeeOptions, reload: reloadOptions } = useEmployeeOptions();
 
   const canViewEmployees = hasAction(permissions, 'Employees', 'View');
   const canEditEmployeeProfile = hasAction(permissions, 'Employees', 'Edit');
-  const canAccessThisEmployee = employee
-    ? canAccessRecord({
-      permissions,
-      currentUserId: currentUser.id,
-      module: 'Employees',
-      ownerId: employee.id,
-      assignedToId: employee.id,
-      reportingHierarchy,
-      employees,
-    })
-    : false;
-
   const canManagePermissions = hasAuthority(
     permissions,
     'Manage Employee Permissions'
@@ -133,6 +121,84 @@ function EmployeeDetailContent() {
     'Manage Reporting Hierarchy'
   );
   const canArchiveEmployee = hasAction(permissions, 'Employees', 'Delete');
+
+  const loadEmployeeDetail = useCallback(() => {
+    setIsLoading(true);
+    setLoadError(null);
+    setIsForbiddenError(false);
+    setVersionConflict(false);
+    setReloadTick((t) => t + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!employeeId || !canViewEmployees) return;
+
+    let active = true;
+    Promise.all([
+      employeesApi.getEmployee(employeeId),
+      employeesApi.getHierarchy().catch(() => ({ nodes: [] })),
+    ])
+      .then(async ([detailDto, hierarchyRes]) => {
+        if (!active) return;
+
+        const mapped = mapDetailToFrontend(detailDto);
+        setEmployee(mapped.employee);
+        setAuthAccount(mapped.authAccount);
+        setEmployeeVersion(mapped.version);
+        setIsOwnerTargetFlag(mapped.isWorkspaceOwner);
+        setLoadError(null);
+        setIsForbiddenError(false);
+
+        if (mapped.permissions) {
+          setCurrentPermissions(mapped.permissions);
+        } else if (canManagePermissions) {
+          try {
+            const perms = await employeesApi.getPermissions(employeeId);
+            if (active) setCurrentPermissions(perms);
+          } catch {
+            if (active) {
+              setCurrentPermissions(buildEmptyZeroInheritancePermissions(employeeId));
+            }
+          }
+        } else {
+          setCurrentPermissions(buildEmptyZeroInheritancePermissions(employeeId));
+        }
+
+        const flat = flattenHierarchyNodes(hierarchyRes.nodes);
+        if (active) {
+          setHierarchyEmployees(flat.employees);
+          setReportingHierarchy(flat.reportingHierarchy);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiError) {
+          if (err.status === 403) {
+            setIsForbiddenError(true);
+          } else if (err.status === 404) {
+            setEmployee(null);
+          } else {
+            setLoadError(err.message);
+          }
+        } else {
+          setLoadError('Failed to load employee profile.');
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [employeeId, canViewEmployees, canManagePermissions, reloadTick]);
+
+  const employees = useMemo(
+    () => (hierarchyEmployees.length > 0 ? hierarchyEmployees : employeeOptions),
+    [hierarchyEmployees, employeeOptions]
+  );
+
+  const canAccessThisEmployee = Boolean(employee) && !isForbiddenError;
 
   // Local editable permission draft
   const [draftPermsOverride, setDraftPermsOverride] =
@@ -262,7 +328,7 @@ function EmployeeDetailContent() {
     setIsEditingProfile(true);
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!employee || !canEditEmployeeProfile) return;
 
@@ -273,47 +339,35 @@ function EmployeeDetailContent() {
       return;
     }
 
-    const isOwnerTarget = employee.id === workspace.ownerEmployeeId;
-    if (isOwnerTarget && normalizedEmail !== employee.email.toLowerCase()) {
-      showFeedback(
-        'error',
-        'Workspace Owner primary email cannot be reassigned.'
-      );
-      return;
+    setVersionConflict(false);
+    try {
+      await employeesApi.updateEmployee(employee.id, {
+        fullName: trimmedName,
+        email: normalizedEmail,
+        phone: profileForm.phone.trim() || null,
+        department: profileForm.department.trim() || null,
+        designation: profileForm.designation.trim() || null,
+        expectedVersion: employeeVersion,
+      });
+      setIsEditingProfile(false);
+      showFeedback('success', 'Employee profile updated.');
+      loadEmployeeDetail();
+      reloadOptions();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 409 && err.code === 'VERSION_CONFLICT') {
+          setVersionConflict(true);
+          showFeedback(
+            'error',
+            'This record was changed by someone else. Reload and try again'
+          );
+        } else {
+          showFeedback('error', err.message);
+        }
+      } else {
+        showFeedback('error', 'Failed to update employee profile.');
+      }
     }
-
-    const emailConflict = employees.some(
-      (emp) =>
-        emp.id !== employee.id && emp.email.toLowerCase() === normalizedEmail
-    );
-    if (emailConflict) {
-      showFeedback('error', `Email "${normalizedEmail}" is already in use.`);
-      return;
-    }
-
-    dispatch(
-      updateEmployeeProfile({
-        employeeId: employee.id,
-        updates: {
-          fullName: trimmedName,
-          email: normalizedEmail,
-          phone: profileForm.phone,
-          department: profileForm.department,
-          designation: profileForm.designation,
-        },
-      })
-    );
-    dispatch(
-      appendAuditLog({
-        actorId: currentUser.id,
-        action: 'EMPLOYEE_PROFILE_UPDATED',
-        targetCollection: 'employees',
-        targetId: employee.id,
-        newValue: `${trimmedName} (${normalizedEmail})`,
-      })
-    );
-    setIsEditingProfile(false);
-    showFeedback('success', 'Employee profile updated.');
   };
 
   // Permission matrix handlers
@@ -354,62 +408,79 @@ function EmployeeDetailContent() {
     setDraftPermsOverride(buildEmptyZeroInheritancePermissions(employeeId));
   };
 
-  const handleSavePermissions = () => {
+  const handleSavePermissions = async () => {
     if (!canManagePermissions || draftPerms.isWorkspaceOwner) return;
     const cleanedPerms = sanitizeModulePermissions(draftPerms);
-    dispatch(
-      updateEmployeePermissions({ employeeId, nextPerms: cleanedPerms })
+    const backendModulePerms = ALL_MODULES.reduce<
+      Record<ModuleKey, ModulePermissionRule>
+    >(
+      (acc, mod) => {
+        const rule = cleanedPerms.modulePermissions[mod];
+        acc[mod] = {
+          actions: rule.actions.filter((a) =>
+            BACKEND_ALLOWED_ACTIONS.includes(a)
+          ),
+          scope: rule.scope,
+        };
+        return acc;
+      },
+      {} as Record<ModuleKey, ModulePermissionRule>
     );
-    dispatch(
-      appendAuditLog({
-        actorId: currentUser.id,
-        action: 'PERMISSIONS_UPDATED',
-        targetCollection: 'user_permissions',
-        targetId: employeeId,
-        newValue: 'Updated explicit zero-inheritance permissions',
-      })
-    );
-    setDraftPermsOverride(null);
-    showFeedback(
-      'success',
-      'Zero-inheritance permissions saved. Switching to this employee will immediately reflect these rules.'
-    );
+
+    try {
+      const updated = await employeesApi.updatePermissions(employeeId, {
+        modulePermissions: backendModulePerms,
+        specialAuthorities: cleanedPerms.specialAuthorities,
+      });
+      setCurrentPermissions(updated);
+      setDraftPermsOverride(null);
+      showFeedback(
+        'success',
+        'Zero-inheritance permissions saved successfully.'
+      );
+    } catch (err) {
+      showFeedback(
+        'error',
+        err instanceof ApiError ? err.message : 'Failed to save permissions.'
+      );
+    }
   };
 
-  const handleAuthAction = (action: AuthAccountAction) => {
+  const handleAuthAction = async (action: AuthAccountAction) => {
     if (!canManageAuth || !employee) return;
-    if (action === 'Deactivate' && employee.id === workspace.ownerEmployeeId) {
+    if (action === 'Deactivate' && isOwnerTargetFlag) {
       showFeedback('error', 'Workspace Owner cannot be deactivated.');
       return;
     }
-    const nowMs = Date.now();
-    dispatch(
-      updateAuthAccount({
-        employeeId: employee.id,
-        action,
-        nowMs,
-        nowIso: new Date(nowMs).toISOString(),
-      })
-    );
-    dispatch(
-      appendAuditLog({
-        actorId: currentUser.id,
-        action: `AUTH_${action.toUpperCase()}`,
-        targetCollection: 'auth_accounts',
-        targetId: authAccount?.id ?? employee.id,
-        newValue: `${employee.fullName} (${employee.email})`,
-      })
-    );
-    const labels: Record<AuthAccountAction, string> = {
-      Activate: 'Auth account activated.',
-      Deactivate: 'Auth account deactivated.',
-      ResetFailedAttempts: 'Failed login attempts reset to 0.',
-      ResendInvite: 'Invitation resent with a fresh 48h activation window.',
-    };
-    showFeedback('success', labels[action]);
+
+    try {
+      if (action === 'ResendInvite') {
+        const res = await employeesApi.createLoginAccount(employee.id, 'Resend');
+        showFeedback(
+          'success',
+          res.activateUrl
+            ? `Invitation resent. Dev link: ${res.activateUrl}`
+            : 'Invitation resent with a fresh 48h activation window.'
+        );
+      } else {
+        await employeesApi.updateLoginAccount(employee.id, action);
+        const labels: Record<Exclude<AuthAccountAction, 'ResendInvite'>, string> = {
+          Activate: 'Auth account activated.',
+          Deactivate: 'Auth account deactivated.',
+          ResetFailedAttempts: 'Failed login attempts reset to 0.',
+        };
+        showFeedback('success', labels[action]);
+      }
+      loadEmployeeDetail();
+    } catch (err) {
+      showFeedback(
+        'error',
+        err instanceof ApiError ? err.message : 'Failed to update login account.'
+      );
+    }
   };
 
-  const handleSaveManager = () => {
+  const handleSaveManager = async () => {
     if (!canManageHierarchy || !employee) return;
     if (selectedManagerCreatesCycle) {
       showFeedback(
@@ -418,55 +489,51 @@ function EmployeeDetailContent() {
       );
       return;
     }
-    dispatch(
-      updateReportingManager({
-        employeeId: employee.id,
-        newSupervisorId: selectedManagerId || undefined,
-        updatedBy: currentUser.id,
-      })
-    );
-    dispatch(
-      appendAuditLog({
-        actorId: currentUser.id,
-        action: 'HIERARCHY_UPDATED',
-        targetCollection: 'reporting_hierarchies',
-        targetId: employee.id,
-        newValue: selectedManagerId || 'Top-Level (None)',
-      })
-    );
-    setManagerOverride(null);
-    showFeedback('success', 'Reporting line manager updated.');
+
+    try {
+      await employeesApi.setSupervisor(employee.id, selectedManagerId || null);
+      setManagerOverride(null);
+      showFeedback('success', 'Reporting line manager updated.');
+      loadEmployeeDetail();
+      reloadOptions();
+    } catch (err) {
+      showFeedback(
+        'error',
+        err instanceof ApiError ? err.message : 'Failed to update reporting manager.'
+      );
+    }
   };
 
-  const handleConfirmArchive = () => {
+  const handleConfirmArchive = async () => {
     if (!employee) return;
-    if (employee.id === workspace.ownerEmployeeId) {
+    if (isOwnerTargetFlag) {
       showFeedback('error', 'Workspace Owner cannot be archived.');
       setArchiveModalOpen(false);
       return;
     }
-    dispatch(toggleArchiveEmployee(employee.id));
-    dispatch(
-      appendAuditLog({
-        actorId: currentUser.id,
-        action: employee.isArchived ? 'EMPLOYEE_RESTORED' : 'EMPLOYEE_ARCHIVED',
-        targetCollection: 'employees',
-        targetId: employee.id,
-        previousValue: String(employee.isArchived),
-        newValue: String(!employee.isArchived),
-      })
-    );
-    showFeedback(
-      'success',
-      employee.isArchived
-        ? 'Employee restored to active directory.'
-        : 'Employee soft-archived.'
-    );
-    setArchiveModalOpen(false);
+
+    try {
+      if (employee.isArchived) {
+        await employeesApi.restoreEmployee(employee.id);
+        showFeedback('success', 'Employee restored to active directory.');
+      } else {
+        await employeesApi.archiveEmployee(employee.id);
+        showFeedback('success', 'Employee soft-archived.');
+      }
+      setArchiveModalOpen(false);
+      loadEmployeeDetail();
+      reloadOptions();
+    } catch (err) {
+      showFeedback(
+        'error',
+        err instanceof ApiError ? err.message : 'Failed to update archive status.'
+      );
+      setArchiveModalOpen(false);
+    }
   };
 
   // Gate 1: Module View permission
-  if (!canViewEmployees) {
+  if (!canViewEmployees || isForbiddenError) {
     return (
       <div className="mx-auto max-w-3xl py-12">
         <div className="rounded-[var(--radius-md)] border border-rose-200 bg-rose-50 p-6 text-center">
@@ -476,15 +543,47 @@ function EmployeeDetailContent() {
           </h1>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
             You do not have <span className="font-semibold">Employees: View</span>{' '}
-            permission to inspect employee profiles.
+            permission to inspect this employee profile.
           </p>
           <Link
-            href="/dashboard"
+            href="/employees"
             className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] active:bg-[var(--accent-pressed)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Back to Dashboard
+            Back to Employees
           </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <div className="space-y-4">
+        <div className="h-12 w-64 animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-subtle)]" />
+        <div className="h-64 animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]" />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-3xl py-12">
+        <div className="rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 p-6 text-center">
+          <AlertTriangle className="mx-auto h-8 w-8 text-[var(--status-lost)]" />
+          <p className="mt-2 text-sm font-medium text-[var(--status-lost)]">
+            {loadError}
+          </p>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            className="mt-4"
+            onClick={() => void loadEmployeeDetail()}
+            icon={<RefreshCw className="h-3.5 w-3.5" />}
+          >
+            Retry
+          </Button>
         </div>
       </div>
     );
@@ -614,6 +713,17 @@ function EmployeeDetailContent() {
               <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--status-lost)]" />
             )}
             <span>{feedback.text}</span>
+            {versionConflict && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void loadEmployeeDetail()}
+                icon={<RefreshCw className="h-3 w-3" />}
+              >
+                Reload
+              </Button>
+            )}
           </div>
           <button
             type="button"

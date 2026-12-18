@@ -174,9 +174,6 @@ export function Sidebar() {
               <p className="truncate text-[13px] font-semibold leading-tight text-[var(--text-primary)]">
                 {workspace.companyName}
               </p>
-              <p className="truncate text-[11px] leading-tight text-[var(--text-muted)]">
-                /{workspace.slug}
-              </p>
             </div>
           </div>
         )}

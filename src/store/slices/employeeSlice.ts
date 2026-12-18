@@ -192,6 +192,30 @@ const employeeSlice = createSlice({
         emp.notificationPreferences = { ...prefs };
       }
     },
+    upsertCurrentEmployee(state, action: PayloadAction<Employee>) {
+      const incoming = action.payload;
+      const idx = state.employees.findIndex((e) => e.id === incoming.id);
+      if (idx >= 0) {
+        state.employees[idx] = incoming;
+      } else {
+        state.employees.unshift(incoming);
+      }
+
+      const authIdx = state.authAccounts.findIndex(
+        (a) => a.employeeId === incoming.id
+      );
+      if (authIdx < 0) {
+        state.authAccounts.unshift({
+          id: `auth_${incoming.id}`,
+          workspaceId: incoming.workspaceId,
+          employeeId: incoming.id,
+          email: incoming.email,
+          status: 'Active',
+          failedLoginAttempts: 0,
+          createdAt: incoming.createdAt,
+        });
+      }
+    },
   },
 });
 
@@ -202,6 +226,7 @@ export const {
   updateReportingManager,
   toggleArchiveEmployee,
   updateNotificationPreferences,
+  upsertCurrentEmployee,
 } = employeeSlice.actions;
 
 export default employeeSlice.reducer;

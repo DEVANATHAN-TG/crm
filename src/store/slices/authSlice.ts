@@ -6,8 +6,8 @@ export interface AuthState {
 }
 
 const initialState: AuthState = {
-  activeEmployeeId: 'emp_001',
-  isAuthenticated: true,
+  activeEmployeeId: '',
+  isAuthenticated: false,
 };
 
 const authSlice = createSlice({

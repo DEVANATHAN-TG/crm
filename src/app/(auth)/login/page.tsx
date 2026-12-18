@@ -1,72 +1,59 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Lock, Building, Mail, KeyRound, AlertCircle } from 'lucide-react';
-import { useAppDispatch, useAppSelector } from '@/store/hooks';
-import { loginSuccess } from '@/store/slices/authSlice';
+import { Lock, Mail, KeyRound, AlertCircle } from 'lucide-react';
+import { useAppDispatch } from '@/store/hooks';
+import { authApi, hydrateAuthSession } from '@/lib/api/auth';
+import { ApiError } from '@/lib/api/client';
 import { Button, Input } from '@/components/ui';
-
-const DEMO_LOGINS = [
-  { label: 'Workspace Admin', email: 'admin@acme-it.com' },
-  { label: 'Sales Manager', email: 'priya.nair@acme-it.com' },
-  { label: 'Sales Exec', email: 'arun.sales@acme-it.com' },
-];
 
 export default function LoginPage() {
   const router = useRouter();
   const dispatch = useAppDispatch();
-  const workspaceSlugExpected = useAppSelector(
-    (s) => s.workspace.workspace.slug
-  );
-  const authAccounts = useAppSelector((s) => s.employees.authAccounts);
 
-  const [workspaceSlug, setWorkspaceSlug] = useState('acme-it');
-  const [email, setEmail] = useState('admin@acme-it.com');
-  const [password, setPassword] = useState('AcmePass@2026!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    const normalizedSlug = workspaceSlug.trim().toLowerCase();
     const normalizedEmail = email.trim().toLowerCase();
-
-    if (normalizedSlug !== workspaceSlugExpected) {
-      setError(
-        `Workspace "${workspaceSlug}" not found. Try "${workspaceSlugExpected}".`
-      );
-      return;
-    }
 
     if (password.length < 12) {
       setError('Password must be at least 12 characters.');
       return;
     }
 
-    const account = authAccounts.find(
-      (a) => a.email.toLowerCase() === normalizedEmail
-    );
-    if (!account) {
-      setError('No employee account found with this email in the workspace.');
-      return;
+    setIsSubmitting(true);
+    try {
+      const session = await authApi.login({
+        email: normalizedEmail,
+        password,
+      });
+      hydrateAuthSession(dispatch, session);
+      router.push('/dashboard');
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 401) {
+          setError('Invalid email or password');
+        } else if (err.code === 'ACCOUNT_PENDING') {
+          setError('Your account is not activated yet. Check your invitation link.');
+        } else if (err.code === 'ACCOUNT_DEACTIVATED') {
+          setError('Your account has been deactivated. Contact your administrator.');
+        } else {
+          setError(err.message);
+        }
+      } else {
+        setError('Unable to sign in. Please try again.');
+      }
+    } finally {
+      setIsSubmitting(false);
     }
-
-    if (account.status === 'Pending') {
-      setError(
-        'Account is Pending activation. Please check your 48h invite link.'
-      );
-      return;
-    }
-
-    if (account.status === 'Deactivated') {
-      setError('This login account has been deactivated by Workspace Admin.');
-      return;
-    }
-
-    dispatch(loginSuccess(account.employeeId));
-    router.push('/dashboard');
   };
 
   return (
@@ -81,10 +68,10 @@ export default function LoginPage() {
           </span>
         </div>
         <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
-          Sign in to your workspace
+          Sign in to your account
         </h1>
         <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
-          Enter your workspace slug and employee credentials to continue.
+          Enter your email and password to continue.
         </p>
       </div>
 
@@ -100,17 +87,7 @@ export default function LoginPage() {
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <Input
-          label="Workspace Slug"
-          required
-          type="text"
-          value={workspaceSlug}
-          onChange={(e) => setWorkspaceSlug(e.target.value)}
-          placeholder="e.g., acme-it"
-          leftIcon={<Building className="h-4 w-4" />}
-        />
-
-        <Input
-          label="Employee Email"
+          label="Email"
           required
           type="email"
           value={email}
@@ -130,32 +107,33 @@ export default function LoginPage() {
           leftIcon={<KeyRound className="h-4 w-4" />}
         />
 
-        <Button type="submit" variant="primary" className="w-full">
-          Sign In to Workspace
+        <div className="flex items-center justify-end">
+          <Link
+            href="/forgot-password"
+            className="text-xs font-medium text-[var(--accent-text)] hover:underline"
+          >
+            Forgot password?
+          </Link>
+        </div>
+
+        <Button
+          type="submit"
+          variant="primary"
+          className="w-full"
+          disabled={isSubmitting}
+        >
+          {isSubmitting ? 'Signing in...' : 'Sign In'}
         </Button>
       </form>
 
-      <div className="mt-5 border-t border-[var(--border)] pt-4">
-        <p className="mb-2 text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-          Quick Fill Demo Account
-        </p>
-        <div className="flex flex-wrap gap-1.5">
-          {DEMO_LOGINS.map((demo) => (
-            <button
-              key={demo.email}
-              type="button"
-              onClick={() => {
-                setWorkspaceSlug('acme-it');
-                setEmail(demo.email);
-                setPassword('AcmePass@2026!');
-                setError(null);
-              }}
-              className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors duration-[var(--duration-fast)] hover:border-[var(--accent)] hover:bg-[var(--accent-tint)] hover:text-[var(--accent)] cursor-pointer"
-            >
-              {demo.label}
-            </button>
-          ))}
-        </div>
+      <div className="mt-5 border-t border-[var(--border)] pt-4 text-center text-xs text-[var(--text-secondary)]">
+        Need a new workspace?{' '}
+        <Link
+          href="/signup"
+          className="font-medium text-[var(--accent-text)] hover:underline"
+        >
+          Create workspace
+        </Link>
       </div>
     </div>
   );

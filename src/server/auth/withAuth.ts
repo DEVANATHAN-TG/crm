@@ -9,6 +9,7 @@ export interface AuthContext {
   employeeId: string;
   workspaceId: string;
   permissions: SerializedPermissions;
+  isWorkspaceOwner: boolean;
 }
 
 export type AuthenticatedHandler<TParams = Record<string, string>> = (
@@ -64,6 +65,7 @@ export function withAuth<TParams = Record<string, string>>(
       employeeId: payload.employeeId,
       workspaceId: payload.workspaceId,
       permissions: serializePermissions(userPermission, employee.isWorkspaceOwner),
+      isWorkspaceOwner: employee.isWorkspaceOwner,
     };
 
     return fn(req, context, auth);

@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Search } from 'lucide-react';
 import { StatusDot, StatusDotTone } from './StatusDot';
 
@@ -78,8 +79,36 @@ export function PopoverMenu({
 
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
   const containerRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const updatePosition = useCallback(() => {
+    if (!containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUpward = spaceBelow < 240 && rect.top > spaceBelow;
+
+    const nextStyle: React.CSSProperties = {
+      position: 'fixed',
+      zIndex: 60,
+    };
+
+    if (openUpward) {
+      nextStyle.bottom = Math.max(8, window.innerHeight - rect.top + 6);
+    } else {
+      nextStyle.top = rect.bottom + 6;
+    }
+
+    if (align === 'right') {
+      nextStyle.right = Math.max(8, window.innerWidth - rect.right);
+    } else {
+      nextStyle.left = Math.max(8, rect.left);
+    }
+
+    setMenuStyle(nextStyle);
+  }, [align]);
 
   const filteredItems = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -93,18 +122,30 @@ export function PopoverMenu({
 
   useEffect(() => {
     if (!isOpen) return;
-    if (searchable) {
-      const frame = requestAnimationFrame(() => {
+    const frame = requestAnimationFrame(() => {
+      updatePosition();
+      if (searchable) {
         searchInputRef.current?.focus();
-      });
-      return () => cancelAnimationFrame(frame);
-    }
-  }, [isOpen, searchable]);
+      }
+    });
+
+    const handleScrollOrResize = () => updatePosition();
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('resize', handleScrollOrResize);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      window.removeEventListener('resize', handleScrollOrResize);
+    };
+  }, [isOpen, searchable, updatePosition]);
 
   useEffect(() => {
     if (!isOpen) return;
     function handleOutside(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const inTrigger = containerRef.current?.contains(target) ?? false;
+      const inMenu = menuRef.current?.contains(target) ?? false;
+      if (!inTrigger && !inMenu) {
         setOpen(false);
       }
     }
@@ -156,15 +197,18 @@ export function PopoverMenu({
         {trigger}
       </div>
 
-      {isOpen && (
-        <div
-          role="menu"
-          aria-label={ariaLabel}
-          onKeyDown={handleKeyDown}
-          className={`absolute z-40 mt-1.5 ${
-            align === 'right' ? 'right-0' : 'left-0'
-          } ${widthClassName} rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] text-[var(--text-primary)] shadow-[var(--shadow-popover)] overflow-hidden`}
-        >
+      {isOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={ariaLabel}
+            onKeyDown={handleKeyDown}
+            onClick={(e) => e.stopPropagation()}
+            style={menuStyle}
+            className={`${widthClassName} rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] text-[var(--text-primary)] shadow-[var(--shadow-popover)] overflow-hidden`}
+          >
           {header && (
             <div className="border-b border-[var(--border)] px-3 py-2">{header}</div>
           )}
@@ -258,8 +302,9 @@ export function PopoverMenu({
           {footer && (
             <div className="border-t border-[var(--border)] px-3 py-2">{footer}</div>
           )}
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { verifyPassword } from "@/server/auth/password";
+import { hashPassword, verifyPassword } from "@/server/auth/password";
 import {
   serializeEmployee,
   serializePermissions,
@@ -14,21 +14,24 @@ import { loginSchema } from "@/server/validators/auth";
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
 
+let dummyHashPromise: Promise<string> | null = null;
+function getDummyHash(): Promise<string> {
+  if (!dummyHashPromise) {
+    dummyHashPromise = hashPassword("timing-equalization-dummy-password");
+  }
+  return dummyHashPromise;
+}
+
 export const POST = apiHandler(async (req) => {
   const body: unknown = await req.json();
   const input = loginSchema.parse(body);
 
-  const workspace = await Workspace.findOne({ slug: input.workspaceSlug });
-  if (!workspace) {
-    throw new UnauthorizedError("Invalid credentials");
-  }
-
   const authAccount = await AuthAccount.findOne({
-    workspaceId: workspace._id,
     email: input.email,
   }).select("+passwordHash");
 
   if (!authAccount) {
+    await verifyPassword(await getDummyHash(), input.password);
     throw new UnauthorizedError("Invalid credentials");
   }
 
@@ -58,14 +61,15 @@ export const POST = apiHandler(async (req) => {
     throw new UnauthorizedError("Invalid credentials");
   }
 
-  const [employee, userPermission] = await Promise.all([
+  const [workspace, employee, userPermission] = await Promise.all([
+    Workspace.findById(authAccount.workspaceId),
     Employee.findOne({
       _id: authAccount.employeeId,
-      workspaceId: workspace._id,
+      workspaceId: authAccount.workspaceId,
     }),
     UserPermission.findOne({
       employeeId: authAccount.employeeId,
-      workspaceId: workspace._id,
+      workspaceId: authAccount.workspaceId,
     }),
   ]);
 
@@ -73,7 +77,7 @@ export const POST = apiHandler(async (req) => {
     throw new ForbiddenError("Account is deactivated", "ACCOUNT_DEACTIVATED");
   }
 
-  if (!userPermission) {
+  if (!workspace || !userPermission) {
     throw new UnauthorizedError("Invalid credentials");
   }
 

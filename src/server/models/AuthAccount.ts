@@ -13,6 +13,8 @@ export interface IAuthAccount {
   lockedUntil?: Date | null;
   activationTokenHash?: string | null;
   activationExpiresAt?: Date | null;
+  resetTokenHash?: string | null;
+  resetExpiresAt?: Date | null;
   lastLoginAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
@@ -72,6 +74,15 @@ const AuthAccountSchema = new Schema<IAuthAccountDocument>(
       type: Date,
       default: null,
     },
+    resetTokenHash: {
+      type: String,
+      select: false,
+      default: null,
+    },
+    resetExpiresAt: {
+      type: Date,
+      default: null,
+    },
     lastLoginAt: {
       type: Date,
       default: null,
@@ -83,7 +94,8 @@ const AuthAccountSchema = new Schema<IAuthAccountDocument>(
   }
 );
 
-AuthAccountSchema.index({ workspaceId: 1, email: 1 }, { unique: true });
+AuthAccountSchema.index({ email: 1 }, { unique: true });
+AuthAccountSchema.index({ workspaceId: 1, email: 1 });
 
 export const AuthAccount: Model<IAuthAccountDocument> =
   (mongoose.models.AuthAccount as Model<IAuthAccountDocument> | undefined) ??

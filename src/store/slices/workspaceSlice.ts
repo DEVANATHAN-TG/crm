@@ -16,6 +16,9 @@ const workspaceSlice = createSlice({
   name: 'workspace',
   initialState,
   reducers: {
+    setWorkspace(state, action: PayloadAction<Workspace>) {
+      state.workspace = action.payload;
+    },
     updateWorkspaceSettings(
       state,
       action: PayloadAction<
@@ -58,7 +61,7 @@ const workspaceSlice = createSlice({
   },
 });
 
-export const { updateWorkspaceSettings, rotateWebhookKey } =
+export const { setWorkspace, updateWorkspaceSettings, rotateWebhookKey } =
   workspaceSlice.actions;
 
 export default workspaceSlice.reducer;

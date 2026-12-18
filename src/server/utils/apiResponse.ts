@@ -1,5 +1,13 @@
 import { NextResponse } from "next/server";
 
+export interface PaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  unreadCount?: number;
+}
+
 export interface ApiErrorPayload {
   code: string;
   message: string;
@@ -9,17 +17,24 @@ export interface ApiErrorPayload {
 export interface ApiResponseBody<T = unknown> {
   success: boolean;
   data?: T;
+  meta?: PaginationMeta;
   error?: ApiErrorPayload;
 }
 
-export function ok<T>(data: T, status = 200): NextResponse<ApiResponseBody<T>> {
-  return NextResponse.json(
-    {
-      success: true,
-      data,
-    },
-    { status }
-  );
+export function ok<T>(
+  data: T,
+  status = 200,
+  meta?: PaginationMeta
+): NextResponse<ApiResponseBody<T>> {
+  const body: ApiResponseBody<T> = {
+    success: true,
+    data,
+  };
+  if (meta !== undefined) {
+    body.meta = meta;
+  }
+
+  return NextResponse.json(body, { status });
 }
 
 export function fail(

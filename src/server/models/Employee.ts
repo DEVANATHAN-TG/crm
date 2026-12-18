@@ -107,7 +107,8 @@ const EmployeeSchema = new Schema<IEmployeeDocument>(
   }
 );
 
-EmployeeSchema.index({ workspaceId: 1, email: 1 }, { unique: true });
+EmployeeSchema.index({ email: 1 }, { unique: true });
+EmployeeSchema.index({ workspaceId: 1, email: 1 });
 
 export const Employee: Model<IEmployeeDocument> =
   (mongoose.models.Employee as Model<IEmployeeDocument> | undefined) ??

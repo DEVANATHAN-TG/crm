@@ -1,19 +1,26 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { AlertCircle, ShieldAlert, UserPlus, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Copy,
+  ShieldAlert,
+  UserPlus,
+  X,
+} from 'lucide-react';
 import { Button, Input, Select } from '@/components/ui';
-import { AuthAccount, Employee, ReportingHierarchy } from '@/types/crm';
-import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { Employee } from '@/types/crm';
+import { useAppSelector } from '@/store/hooks';
 import {
   hasAction,
   hasAuthority,
   selectCurrentPermissions,
-  selectCurrentUser,
 } from '@/store/rbac';
-import { inviteEmployeeRecord } from '@/store/slices/employeeSlice';
-import { initEmployeePermissions } from '@/store/slices/permissionSlice';
-import { appendAuditLog } from '@/store/slices/crmSlice';
+import { employeesApi, mapListItemToFrontend } from '@/lib/api/employees';
+import { ApiError } from '@/lib/api/client';
+import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
 
 interface InviteEmployeeModalProps {
   isOpen: boolean;
@@ -21,19 +28,13 @@ interface InviteEmployeeModalProps {
   onInvited?: (employee: Employee) => void;
 }
 
-const ACTIVATION_TTL_MS = 48 * 60 * 60 * 1000;
-
 export function InviteEmployeeModal({
   isOpen,
   onClose,
   onInvited,
 }: InviteEmployeeModalProps) {
-  const dispatch = useAppDispatch();
-  const workspace = useAppSelector((s) => s.workspace.workspace);
-  const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
-  const employees = useAppSelector((s) => s.employees.employees);
-  const authAccounts = useAppSelector((s) => s.employees.authAccounts);
+  const { employees: employeeOptions } = useEmployeeOptions();
 
   const canCreate =
     hasAction(permissions, 'Employees', 'Create') ||
@@ -46,13 +47,19 @@ export function InviteEmployeeModal({
   const [designation, setDesignation] = useState('');
   const [supervisorEmployeeId, setSupervisorEmployeeId] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [inviteResult, setInviteResult] = useState<{
+    employee: Employee;
+    activateUrl?: string;
+  } | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState(false);
 
   const activeManagers = useMemo(
     () =>
-      employees
+      [...employeeOptions]
         .filter((e) => !e.isArchived)
         .sort((a, b) => a.fullName.localeCompare(b.fullName)),
-    [employees]
+    [employeeOptions]
   );
 
   if (!isOpen) return null;
@@ -65,6 +72,8 @@ export function InviteEmployeeModal({
     setDesignation('');
     setSupervisorEmployeeId('');
     setError(null);
+    setInviteResult(null);
+    setCopiedUrl(false);
   };
 
   const handleClose = () => {
@@ -72,7 +81,7 @@ export function InviteEmployeeModal({
     onClose();
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canCreate) {
       setError('You do not have permission to invite employees.');
@@ -86,83 +95,44 @@ export function InviteEmployeeModal({
       return;
     }
 
-    const emailTaken =
-      employees.some((emp) => emp.email.toLowerCase() === normalizedEmail) ||
-      authAccounts.some((acc) => acc.email.toLowerCase() === normalizedEmail);
-    if (emailTaken) {
-      setError(`An account with email "${normalizedEmail}" already exists.`);
-      return;
-    }
+    setIsSubmitting(true);
+    setError(null);
 
-    const nowMs = Date.now();
-    const nowIso = new Date(nowMs).toISOString();
-    const expiresIso = new Date(nowMs + ACTIVATION_TTL_MS).toISOString();
-    const empId = `emp_${nowMs}`;
-    const authId = `auth_${nowMs}`;
+    try {
+      const createdDto = await employeesApi.createEmployee({
+        fullName: trimmedName,
+        email: normalizedEmail,
+        phone: phone.trim() || undefined,
+        department: department.trim() || undefined,
+        designation: designation.trim() || undefined,
+        supervisorEmployeeId: supervisorEmployeeId || null,
+      });
 
-    const newEmployee: Employee = {
-      id: empId,
-      workspaceId: workspace.id,
-      fullName: trimmedName,
-      email: normalizedEmail,
-      phone: phone.trim() || undefined,
-      department: department.trim() || undefined,
-      designation: designation.trim() || undefined,
-      supervisorEmployeeId: supervisorEmployeeId || undefined,
-      accountStatus: 'Pending',
-      notificationPreferences: {
-        leadAlerts: true,
-        taskReminders: true,
-        dealUpdates: true,
-        systemAnnouncements: true,
-      },
-      isArchived: false,
-      createdAt: nowIso,
-    };
-
-    const newAuthAccount: AuthAccount = {
-      id: authId,
-      workspaceId: workspace.id,
-      employeeId: empId,
-      email: normalizedEmail,
-      status: 'Pending',
-      activationExpiresAt: expiresIso,
-      failedLoginAttempts: 0,
-      createdAt: nowIso,
-    };
-
-    const hierarchyEdge: ReportingHierarchy | undefined = supervisorEmployeeId
-      ? {
-          id: `hier_${nowMs}`,
-          workspaceId: workspace.id,
-          employeeId: empId,
-          supervisorEmployeeId,
-          effectiveFrom: nowIso,
-          updatedBy: currentUser.id,
+      let activateUrl: string | undefined;
+      try {
+        const loginRes = await employeesApi.createLoginAccount(
+          createdDto.id,
+          'Create'
+        );
+        activateUrl = loginRes.activateUrl;
+      } catch (loginErr) {
+        if (!(loginErr instanceof ApiError && loginErr.status === 403)) {
+          throw loginErr;
         }
-      : undefined;
+      }
 
-    dispatch(
-      inviteEmployeeRecord({
-        employee: newEmployee,
-        authAccount: newAuthAccount,
-        hierarchyEdge,
-      })
-    );
-    dispatch(initEmployeePermissions(empId));
-    dispatch(
-      appendAuditLog({
-        actorId: currentUser.id,
-        action: 'EMPLOYEE_INVITED',
-        targetCollection: 'employees',
-        targetId: empId,
-        newValue: `${trimmedName} (${normalizedEmail}) — Pending 48h activation`,
-      })
-    );
-
-    onInvited?.(newEmployee);
-    resetForm();
-    onClose();
+      const mapped = mapListItemToFrontend(createdDto).employee;
+      setInviteResult({ employee: mapped, activateUrl });
+      onInvited?.(mapped);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError('Unable to invite employee. Please try again.');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -203,6 +173,66 @@ export function InviteEmployeeModal({
             <div className="flex justify-end">
               <Button type="button" variant="secondary" onClick={handleClose}>
                 Close
+              </Button>
+            </div>
+          </div>
+        ) : inviteResult ? (
+          <div className="space-y-4 p-5">
+            <div className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[var(--status-won)]/30 bg-[var(--status-won)]/10 p-3 text-xs text-[var(--status-won)]">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <p className="font-semibold">
+                  {inviteResult.activateUrl
+                    ? 'Employee created & activation link generated'
+                    : 'Invitation sent'}
+                </p>
+                <p className="mt-0.5 text-[var(--text-secondary)]">
+                  {inviteResult.employee.fullName} ({inviteResult.employee.email}) has
+                  been added with zero initial permissions.
+                </p>
+              </div>
+            </div>
+
+            {inviteResult.activateUrl && (
+              <div>
+                <p className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">
+                  Development Activation Link (copy &amp; share)
+                </p>
+                <div className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-xs">
+                  <span className="truncate font-mono text-[var(--text-primary)]">
+                    {inviteResult.activateUrl}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(inviteResult.activateUrl!);
+                      setCopiedUrl(true);
+                      setTimeout(() => setCopiedUrl(false), 1500);
+                    }}
+                    className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                  >
+                    {copiedUrl ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[var(--status-won)]" />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5" />
+                        Copy
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 border-t border-[var(--border)] pt-4">
+              <Button type="button" variant="secondary" onClick={resetForm}>
+                Invite Another
+              </Button>
+              <Button type="button" variant="primary" onClick={handleClose}>
+                Done
               </Button>
             </div>
           </div>
@@ -299,9 +329,10 @@ export function InviteEmployeeModal({
               <Button
                 type="submit"
                 variant="primary"
+                disabled={isSubmitting}
                 icon={<UserPlus className="h-3.5 w-3.5" />}
               >
-                Send Invitation
+                {isSubmitting ? 'Sending...' : 'Send Invitation'}
               </Button>
             </div>
           </form>

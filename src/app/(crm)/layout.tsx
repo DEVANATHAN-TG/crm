@@ -1,11 +1,14 @@
 'use client';
 
-import React, { Suspense, useEffect } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { CommandPalette, ToastProvider } from '@/components/ui';
-import { useAppSelector } from '@/store/hooks';
+import { authApi, hydrateAuthSession } from '@/lib/api/auth';
+import { registerUnauthorizedHandler } from '@/lib/api/client';
+import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { logout } from '@/store/slices/authSlice';
 
 function PageTransitionWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -21,26 +24,88 @@ function PageTransitionWrapper({ children }: { children: React.ReactNode }) {
   );
 }
 
+function ShellSkeleton() {
+  return (
+    <div className="flex h-screen overflow-hidden bg-[var(--bg)]">
+      <aside className="hidden h-screen w-[232px] shrink-0 border-r border-[var(--border)] bg-[var(--surface)] p-4 md:block">
+        <div className="h-7 w-32 animate-pulse rounded-[var(--radius-sm)] bg-[var(--surface-subtle)]" />
+        <div className="mt-6 space-y-2.5">
+          {Array.from({ length: 7 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="h-8 w-full animate-pulse rounded-[var(--radius-sm)] bg-[var(--surface-subtle)]"
+            />
+          ))}
+        </div>
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-6">
+          <div className="h-8 w-64 animate-pulse rounded-[var(--radius-sm)] bg-[var(--surface-subtle)]" />
+          <div className="h-8 w-36 animate-pulse rounded-[var(--radius-sm)] bg-[var(--surface-subtle)]" />
+        </header>
+        <main className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <div className="h-8 w-48 animate-pulse rounded-[var(--radius-sm)] bg-[var(--surface-subtle)]" />
+          <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {Array.from({ length: 4 }).map((_, idx) => (
+              <div
+                key={idx}
+                className="h-28 animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]"
+              />
+            ))}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
 export default function CrmShellLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const dispatch = useAppDispatch();
   const isAuthenticated = useAppSelector((s) => s.auth.isAuthenticated);
+  const [isHydrating, setIsHydrating] = useState(!isAuthenticated);
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    return registerUnauthorizedHandler(() => {
+      dispatch(logout());
       router.replace('/login');
-    }
-  }, [isAuthenticated, router]);
+    });
+  }, [dispatch, router]);
 
-  if (!isAuthenticated) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] text-sm text-[var(--text-secondary)]">
-        Redirecting to sign in...
-      </div>
-    );
+  useEffect(() => {
+    let active = true;
+
+    async function hydrate() {
+      try {
+        const session = await authApi.me();
+        if (!active) return;
+        hydrateAuthSession(dispatch, session);
+      } catch {
+        if (!active) return;
+        dispatch(logout());
+        router.replace('/login');
+      } finally {
+        if (active) {
+          setIsHydrating(false);
+        }
+      }
+    }
+
+    if (!isAuthenticated) {
+      void hydrate();
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [dispatch, isAuthenticated, router]);
+
+  if (isHydrating || !isAuthenticated) {
+    return <ShellSkeleton />;
   }
 
   return (

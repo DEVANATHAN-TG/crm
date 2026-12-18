@@ -3,9 +3,11 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
   Globe,
   Lock,
   Plus,
@@ -59,6 +61,7 @@ export function WorkspaceConfigTab() {
   }>({});
   const [newSource, setNewSource] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [copiedSlug, setCopiedSlug] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -366,16 +369,34 @@ export function WorkspaceConfigTab() {
           <div className="border-t border-[var(--border)] p-6 space-y-5">
             <div>
               <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]">
-                Workspace Slug
+                Workspace ID (used for website lead intake integration)
                 <Lock className="h-3 w-3 text-[var(--text-muted)]" />
               </span>
-              <div className="mt-1.5 flex items-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm">
+              <div className="mt-1.5 flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-sm">
                 <span className="font-mono font-medium text-[var(--text-primary)]">
                   {workspace.slug}
                 </span>
-                <span className="ml-auto text-xs text-[var(--text-muted)]">
-                  Immutable tenant identifier
-                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(workspace.slug);
+                    setCopiedSlug(true);
+                    setTimeout(() => setCopiedSlug(false), 1500);
+                  }}
+                  className="ml-auto inline-flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  {copiedSlug ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[var(--status-won)]" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy
+                    </>
+                  )}
+                </button>
               </div>
             </div>
 
