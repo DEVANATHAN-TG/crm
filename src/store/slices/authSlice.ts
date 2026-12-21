@@ -19,21 +19,12 @@ const authSlice = createSlice({
       state.isAuthenticated = true;
     },
     logout(state) {
+      state.activeEmployeeId = '';
       state.isAuthenticated = false;
-    },
-    switchEmployee(state, action: PayloadAction<string>) {
-      state.activeEmployeeId = action.payload;
-      state.isAuthenticated = true;
-    },
-    switchPresetMode(state, action: PayloadAction<'OWNER' | 'SALES_EXEC'>) {
-      state.activeEmployeeId =
-        action.payload === 'OWNER' ? 'emp_001' : 'emp_002';
-      state.isAuthenticated = true;
     },
   },
 });
 
-export const { loginSuccess, logout, switchEmployee, switchPresetMode } =
-  authSlice.actions;
+export const { loginSuccess, logout } = authSlice.actions;
 
 export default authSlice.reducer;

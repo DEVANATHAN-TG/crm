@@ -3,9 +3,7 @@ import authReducer from './slices/authSlice';
 import workspaceReducer from './slices/workspaceSlice';
 import employeeReducer from './slices/employeeSlice';
 import permissionReducer from './slices/permissionSlice';
-import notificationReducer from './slices/notificationSlice';
 import uiReducer from './slices/uiSlice';
-import crmReducer from './slices/crmSlice';
 
 export function makeStore() {
   return configureStore({
@@ -14,9 +12,7 @@ export function makeStore() {
       workspace: workspaceReducer,
       employees: employeeReducer,
       permissions: permissionReducer,
-      notifications: notificationReducer,
       ui: uiReducer,
-      crm: crmReducer,
     },
   });
 }

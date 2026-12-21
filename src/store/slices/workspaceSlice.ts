@@ -1,15 +1,22 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 import { Workspace } from '@/types/crm';
-import { MOCK_WORKSPACE } from '@/lib/mock-data/core';
 
 export interface WorkspaceState {
   workspace: Workspace;
 }
 
-let webhookKeySeq = 1;
+const EMPTY_WORKSPACE: Workspace = {
+  id: '',
+  companyName: '',
+  slug: '',
+  currencyCode: 'INR',
+  timeZone: 'UTC',
+  ownerEmployeeId: '',
+  leadSources: [],
+};
 
 const initialState: WorkspaceState = {
-  workspace: MOCK_WORKSPACE,
+  workspace: EMPTY_WORKSPACE,
 };
 
 const workspaceSlice = createSlice({
@@ -49,19 +56,13 @@ const workspaceSlice = createSlice({
         );
       }
     },
-    rotateWebhookKey(state, action: PayloadAction<string | undefined>) {
-      if (action.payload) {
-        state.workspace.leadWebhookKeyMasked = action.payload;
-        return;
-      }
-      webhookKeySeq += 1;
-      const suffix = String(webhookKeySeq).padStart(4, '0');
-      state.workspace.leadWebhookKeyMasked = `whsec_${state.workspace.slug}_••••••••••••${suffix}`;
+    clearWorkspace(state) {
+      state.workspace = EMPTY_WORKSPACE;
     },
   },
 });
 
-export const { setWorkspace, updateWorkspaceSettings, rotateWebhookKey } =
+export const { setWorkspace, updateWorkspaceSettings, clearWorkspace } =
   workspaceSlice.actions;
 
 export default workspaceSlice.reducer;

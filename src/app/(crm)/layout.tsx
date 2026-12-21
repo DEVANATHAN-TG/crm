@@ -9,6 +9,9 @@ import { authApi, hydrateAuthSession } from '@/lib/api/auth';
 import { registerUnauthorizedHandler } from '@/lib/api/client';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { logout } from '@/store/slices/authSlice';
+import { clearPermissions } from '@/store/slices/permissionSlice';
+import { clearWorkspace } from '@/store/slices/workspaceSlice';
+import { clearEmployees } from '@/store/slices/employeeSlice';
 
 function PageTransitionWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -72,6 +75,9 @@ export default function CrmShellLayout({
   useEffect(() => {
     return registerUnauthorizedHandler(() => {
       dispatch(logout());
+      dispatch(clearPermissions());
+      dispatch(clearWorkspace());
+      dispatch(clearEmployees());
       router.replace('/login');
     });
   }, [dispatch, router]);
@@ -87,6 +93,9 @@ export default function CrmShellLayout({
       } catch {
         if (!active) return;
         dispatch(logout());
+        dispatch(clearPermissions());
+        dispatch(clearWorkspace());
+        dispatch(clearEmployees());
         router.replace('/login');
       } finally {
         if (active) {
@@ -105,7 +114,15 @@ export default function CrmShellLayout({
   }, [dispatch, isAuthenticated, router]);
 
   if (isHydrating || !isAuthenticated) {
-    return <ShellSkeleton />;
+    return (
+      <ToastProvider>
+        <ShellSkeleton />
+        {/* Keep children mounted during SSR/validation so Next.js 16 instant-navigation checks don't drop the route segment */}
+        <div hidden aria-hidden="true">
+          {children}
+        </div>
+      </ToastProvider>
+    );
   }
 
   return (

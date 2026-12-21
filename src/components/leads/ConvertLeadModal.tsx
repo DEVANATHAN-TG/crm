@@ -1,210 +1,185 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { ArrowRightLeft, Building2, UserPlus, Briefcase, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Company,
-  Contact,
-  Deal,
-  HistoryRecord,
-  Lead,
-  Pipeline,
-  SecurityAuditLog,
-} from '@/types/crm';
-import { useAppSelector } from '@/store/hooks';
-import { selectCurrentUser } from '@/store/rbac';
+  AlertCircle,
+  ArrowRightLeft,
+  Briefcase,
+  Building2,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { Lead } from '@/types/crm';
+import { apiClient, ApiError } from '@/lib/api/client';
+import { ConvertLeadResponse, extractId, leadsApi } from '@/lib/api/leads';
+import { usePipelines } from '@/hooks/usePipelines';
 import { Button, Input, Select } from '@/components/ui';
 
-export interface AtomicConversionPayload {
-  company: Company;
-  isNewCompany: boolean;
-  contact: Contact;
-  deal?: Deal;
-  convertedAt: string;
-  historyRecord: HistoryRecord;
-  auditLog: SecurityAuditLog;
+interface CompanyOption {
+  id: string;
+  companyName: string;
+  industry?: string;
 }
 
 interface ConvertLeadModalProps {
   isOpen: boolean;
   onClose: () => void;
   lead: Lead;
-  existingCompanies: Company[];
-  pipelines: Pipeline[];
-  onConvert: (payload: AtomicConversionPayload) => void;
+  onConverted?: (result: ConvertLeadResponse) => void;
 }
 
 export function ConvertLeadModal({
   isOpen,
   onClose,
   lead,
-  existingCompanies,
-  pipelines,
-  onConvert,
+  onConverted,
 }: ConvertLeadModalProps) {
-  const workspace = useAppSelector((s) => s.workspace.workspace);
-  const currentUser = useAppSelector(selectCurrentUser);
-
-  const activeCompanies = useMemo(
-    () => existingCompanies.filter((c) => !c.isArchived),
-    [existingCompanies]
-  );
-
-  const activePipelines = useMemo(
-    () => pipelines.filter((p) => !p.isArchived),
-    [pipelines]
-  );
+  const { pipelines } = usePipelines();
 
   const [companyMode, setCompanyMode] = useState<'new' | 'existing'>('new');
-  const [selectedCompanyId, setSelectedCompanyId] = useState(
-    activeCompanies[0]?.id ?? ''
-  );
+  const [companySearch, setCompanySearch] = useState('');
+  const [companyOptions, setCompanyOptions] = useState<CompanyOption[]>([]);
+  const [selectedCompanyId, setSelectedCompanyId] = useState('');
   const [newCompanyName, setNewCompanyName] = useState(
     lead.companyName ?? `${lead.fullName} Enterprise`
   );
-  const [industry, setIndustry] = useState('IT & Enterprise Services');
+  const [industry, setIndustry] = useState('');
   const [website, setWebsite] = useState('');
 
   const [createDeal, setCreateDeal] = useState(true);
   const [dealName, setDealName] = useState(
     `${lead.companyName ?? lead.fullName} - ${lead.serviceInterested}`
   );
-  const [pipelineId, setPipelineId] = useState(
-    activePipelines.find((p) => p.isDefault)?.id ?? activePipelines[0]?.id ?? ''
-  );
+  const [pipelineId, setPipelineId] = useState('');
+  const [stageId, setStageId] = useState('');
+  const [dealValue, setDealValue] = useState('0');
+  const [expectedClosingDate, setExpectedClosingDate] = useState('');
 
-  const openStagesForPipeline = useMemo(() => {
-    const pipeline = activePipelines.find((p) => p.id === pipelineId);
+  const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const activePipelineId = useMemo(() => {
+    if (pipelineId && pipelines.some((p) => p.id === pipelineId)) {
+      return pipelineId;
+    }
+    return pipelines.find((p) => p.isDefault)?.id ?? pipelines[0]?.id ?? '';
+  }, [pipelineId, pipelines]);
+
+  const openStages = useMemo(() => {
+    const pipeline = pipelines.find((p) => p.id === activePipelineId);
     return (
       pipeline?.stages
-        .filter((s) => !s.isArchived && s.stageCategory === 'Open')
+        .filter((s) => s.stageCategory === 'Open')
         .sort((a, b) => a.stageOrder - b.stageOrder) ?? []
     );
-  }, [activePipelines, pipelineId]);
+  }, [pipelines, activePipelineId]);
 
-  const [stageId, setStageId] = useState(
-    openStagesForPipeline[0]?.id ?? ''
-  );
-  const [dealValue, setDealValue] = useState('1200000');
-  const [expectedClosingDate, setExpectedClosingDate] = useState('2027-01-31');
+  const activeStageId = useMemo(() => {
+    if (stageId && openStages.some((s) => s.id === stageId)) return stageId;
+    return openStages[0]?.id ?? '';
+  }, [stageId, openStages]);
+
+  useEffect(() => {
+    if (!isOpen || companyMode !== 'existing') return;
+    let active = true;
+
+    const timer = setTimeout(() => {
+      const qs = new URLSearchParams({ isArchived: 'false', limit: '25' });
+      if (companySearch.trim()) qs.set('search', companySearch.trim());
+
+      apiClient
+        .getWithMeta<Array<{ _id?: string; id?: string; companyName: string; industry?: string }>>(
+          `/api/companies?${qs.toString()}`
+        )
+        .then(({ data }) => {
+          if (!active) return;
+          const mapped = data.map((c) => ({
+            id: extractId(c),
+            companyName: c.companyName,
+            industry: c.industry,
+          }));
+          setCompanyOptions(mapped);
+          if (!selectedCompanyId && mapped.length > 0) {
+            setSelectedCompanyId(mapped[0].id);
+          }
+        })
+        .catch(() => {
+          if (active) setCompanyOptions([]);
+        });
+    }, 250);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [isOpen, companyMode, companySearch, selectedCompanyId]);
 
   if (!isOpen) return null;
 
-  const resolvedStageId =
-    openStagesForPipeline.some((s) => s.id === stageId)
-      ? stageId
-      : openStagesForPipeline[0]?.id ?? '';
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const nowIso = new Date().toISOString();
-    const ts = Date.now();
+    setError(null);
 
-    let targetCompany: Company;
-    let isNewCompany = false;
-
-    if (companyMode === 'existing' && selectedCompanyId) {
-      const found = activeCompanies.find((c) => c.id === selectedCompanyId);
-      targetCompany =
-        found ?? {
-          id: `comp_${ts}`,
-          workspaceId: workspace.id,
-          companyName: newCompanyName.trim() || 'Converted Company',
-          industry: industry.trim() || undefined,
-          website: website.trim() || undefined,
-          assignedEmployeeId: lead.assignedEmployeeId ?? currentUser.id,
-          createdBy: currentUser.id,
-          isArchived: false,
-          createdAt: nowIso,
-          updatedAt: nowIso,
-        };
-    } else {
-      isNewCompany = true;
-      targetCompany = {
-        id: `comp_${ts}`,
-        workspaceId: workspace.id,
-        companyName: newCompanyName.trim(),
-        industry: industry.trim() || undefined,
-        website: website.trim() || undefined,
-        assignedEmployeeId: lead.assignedEmployeeId ?? currentUser.id,
-        createdBy: currentUser.id,
-        isArchived: false,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
+    if (companyMode === 'existing' && !selectedCompanyId) {
+      setError('Please select an existing company.');
+      return;
+    }
+    if (companyMode === 'new' && !newCompanyName.trim()) {
+      setError('Company name is required.');
+      return;
+    }
+    if (createDeal && !dealName.trim()) {
+      setError('Deal name is required.');
+      return;
     }
 
-    const contact: Contact = {
-      id: `cont_${ts}`,
-      workspaceId: workspace.id,
-      fullName: lead.fullName,
-      email: lead.emailAddress,
-      phone: lead.phoneNumber ?? '—',
-      companyId: targetCompany.id,
-      assignedEmployeeId: lead.assignedEmployeeId ?? currentUser.id,
-      sourceLeadId: lead.id,
-      isArchived: false,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
+    setIsSubmitting(true);
+    try {
+      const result = await leadsApi.convertLead(lead.id, {
+        company:
+          companyMode === 'existing'
+            ? { mode: 'existing', companyId: selectedCompanyId }
+            : {
+                mode: 'new',
+                companyName: newCompanyName.trim(),
+                industry: industry.trim() || undefined,
+                website: website.trim() || undefined,
+              },
+        contact: {
+          fullName: lead.fullName,
+          email: lead.emailAddress,
+          phone: lead.phoneNumber,
+        },
+        createDeal,
+        ...(createDeal
+          ? {
+              deal: {
+                dealName: dealName.trim(),
+                pipelineId: activePipelineId || undefined,
+                dealStageId: activeStageId || undefined,
+                serviceProduct: lead.serviceInterested || undefined,
+                dealValue: Math.max(0, Number(dealValue) || 0),
+                expectedClosingDate: expectedClosingDate || null,
+              },
+            }
+          : {}),
+      });
 
-    const deal: Deal | undefined = createDeal
-      ? {
-          id: `deal_${ts}`,
-          workspaceId: workspace.id,
-          dealName: dealName.trim() || `${targetCompany.companyName} Deal`,
-          companyId: targetCompany.id,
-          contactId: contact.id,
-          pipelineId,
-          dealStageId: resolvedStageId,
-          relatedLeadId: lead.id,
-          serviceProduct: lead.serviceInterested,
-          dealValue: Math.max(0, Number(dealValue) || 0),
-          expectedClosingDate,
-          assignedEmployeeId: lead.assignedEmployeeId ?? currentUser.id,
-          closureStatus: 'Open',
-          isArchived: false,
-          createdAt: nowIso,
-          updatedAt: nowIso,
+      onConverted?.(result);
+      onClose();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.code === 'ALREADY_CONVERTED') {
+          setError('This lead has already been converted.');
+        } else {
+          setError(err.message);
         }
-      : undefined;
-
-    const historyRecord: HistoryRecord = {
-      id: `hist_${ts}`,
-      entityType: 'Lead',
-      entityId: lead.id,
-      actionType: 'Lead Converted (Atomic)',
-      previousValue: `Lead Status: ${lead.leadStatus}`,
-      newValue: `Company: ${targetCompany.companyName} | Contact: ${contact.fullName}${
-        deal ? ` | Deal: ${deal.dealName}` : ''
-      }`,
-      performedBy: currentUser.id,
-      createdAt: nowIso,
-    };
-
-    const auditLog: SecurityAuditLog = {
-      id: `audit_${ts}`,
-      actorId: currentUser.id,
-      action: 'LEAD_CONVERTED_ATOMIC',
-      targetCollection: 'leads',
-      targetId: lead.id,
-      previousValue: `leadStatus: ${lead.leadStatus}`,
-      newValue: `convertedCompanyId: ${targetCompany.id}, convertedContactId: ${contact.id}${
-        deal ? `, convertedDealId: ${deal.id}` : ''
-      }`,
-      createdAt: nowIso,
-    };
-
-    onConvert({
-      company: targetCompany,
-      isNewCompany,
-      contact,
-      deal,
-      convertedAt: nowIso,
-      historyRecord,
-      auditLog,
-    });
-    onClose();
+      } else {
+        setError('Failed to convert lead.');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -212,20 +187,21 @@ export function ConvertLeadModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4"
       role="dialog"
       aria-modal="true"
-      aria-label="Atomic Lead Conversion"
+      aria-label="Convert Lead"
     >
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-drawer)]">
         <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-tint)] text-[var(--accent)]">
               <ArrowRightLeft className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+              <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
                 Convert Lead
               </h2>
-              <p className="text-xs text-[var(--text-secondary)]">
-                Convert {lead.fullName} into Company, Contact, and optional Deal
+              <p className="text-[12px] text-[var(--text-secondary)]">
+                Atomically creates company, contact, and optional deal for{' '}
+                <strong>{lead.fullName}</strong>.
               </p>
             </div>
           </div>
@@ -233,28 +209,38 @@ export function ConvertLeadModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 items-center justify-center rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+            className="rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5 p-6">
+          {error && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-3 py-2.5 text-xs text-[var(--status-lost)]"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
           {/* Step 1: Company */}
-          <div className="rounded-[var(--radius-md)] border border-[var(--border)] p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
-                <Building2 className="h-3.5 w-3.5 text-[var(--accent)]" />
-                1. Company Record
-              </span>
+          <section className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border)] p-4">
+            <div className="flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+                <Building2 className="h-4 w-4 text-[var(--accent)]" />
+                Company
+              </h3>
               <div className="inline-flex rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => setCompanyMode('new')}
-                  className={`rounded-[4px] px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                  className={`rounded-[var(--radius-xs)] px-2.5 py-1 font-medium cursor-pointer ${
                     companyMode === 'new'
-                      ? 'bg-[var(--accent-tint)] text-[var(--accent)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-xs'
+                      : 'text-[var(--text-secondary)]'
                   }`}
                 >
                   Create New
@@ -262,10 +248,10 @@ export function ConvertLeadModal({
                 <button
                   type="button"
                   onClick={() => setCompanyMode('existing')}
-                  className={`rounded-[4px] px-2.5 py-1 font-medium transition-colors cursor-pointer ${
+                  className={`rounded-[var(--radius-xs)] px-2.5 py-1 font-medium cursor-pointer ${
                     companyMode === 'existing'
-                      ? 'bg-[var(--accent-tint)] text-[var(--accent)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-xs'
+                      : 'text-[var(--text-secondary)]'
                   }`}
                 >
                   Link Existing
@@ -275,19 +261,19 @@ export function ConvertLeadModal({
 
             {companyMode === 'new' ? (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Input
-                  label="Company Name"
-                  required
-                  type="text"
-                  value={newCompanyName}
-                  onChange={(e) => setNewCompanyName(e.target.value)}
-                  wrapperClassName="sm:col-span-2"
-                />
+                <div className="sm:col-span-2">
+                  <Input
+                    label="Company Name"
+                    required
+                    value={newCompanyName}
+                    onChange={(e) => setNewCompanyName(e.target.value)}
+                  />
+                </div>
                 <Input
                   label="Industry"
-                  type="text"
                   value={industry}
                   onChange={(e) => setIndustry(e.target.value)}
+                  placeholder="e.g., SaaS"
                 />
                 <Input
                   label="Website"
@@ -298,103 +284,121 @@ export function ConvertLeadModal({
                 />
               </div>
             ) : (
-              <Select
-                label="Select Existing Company"
-                value={selectedCompanyId}
-                onChange={(e) => setSelectedCompanyId(e.target.value)}
-                options={activeCompanies.map((c) => ({
-                  value: c.id,
-                  label: `${c.companyName} (${c.industry ?? 'Enterprise'})`,
-                }))}
-              />
+              <div className="space-y-2.5">
+                <Input
+                  label="Search Companies"
+                  value={companySearch}
+                  onChange={(e) => setCompanySearch(e.target.value)}
+                  placeholder="Type company name..."
+                />
+                <Select
+                  label="Select Company"
+                  required
+                  value={selectedCompanyId}
+                  onChange={(e) => setSelectedCompanyId(e.target.value)}
+                >
+                  <option value="">Select a company...</option>
+                  {companyOptions.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.companyName}
+                      {c.industry ? ` (${c.industry})` : ''}
+                    </option>
+                  ))}
+                </Select>
+              </div>
             )}
-          </div>
+          </section>
 
-          {/* Step 2: Contact Preview */}
-          <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-4">
-            <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
-              <UserPlus className="h-3.5 w-3.5 text-[var(--accent)]" />
-              2. Contact Record (Auto-linked to Lead)
-            </div>
-            <p className="text-xs text-[var(--text-secondary)]">
-              <span className="font-semibold text-[var(--text-primary)]">
-                {lead.fullName}
-              </span>{' '}
-              · {lead.emailAddress} · {lead.phoneNumber ?? 'No phone'}
+          {/* Step 2: Contact preview */}
+          <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-4">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+              <UserPlus className="h-4 w-4 text-[var(--accent)]" />
+              Contact (from Lead)
+            </h3>
+            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+              {lead.fullName} · {lead.emailAddress}
+              {lead.phoneNumber ? ` · ${lead.phoneNumber}` : ''}
             </p>
-          </div>
+          </section>
 
           {/* Step 3: Optional Deal */}
-          <div className="rounded-[var(--radius-md)] border border-[var(--border)] p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
-                <Briefcase className="h-3.5 w-3.5 text-[var(--accent)]" />
-                3. Initial Deal Opportunity
-              </span>
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--text-primary)]">
+          <section className="space-y-3 rounded-[var(--radius-md)] border border-[var(--border)] p-4">
+            <div className="flex items-center justify-between">
+              <h3 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+                <Briefcase className="h-4 w-4 text-[var(--accent)]" />
+                Deal
+              </h3>
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={createDeal}
                   onChange={(e) => setCreateDeal(e.target.checked)}
-                  className="h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--accent)]"
                 />
-                Create Deal on Conversion
+                Create deal
               </label>
             </div>
 
             {createDeal && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <Input
-                  label="Deal Name"
-                  required
-                  type="text"
-                  value={dealName}
-                  onChange={(e) => setDealName(e.target.value)}
-                  wrapperClassName="sm:col-span-2"
-                />
+                <div className="sm:col-span-2">
+                  <Input
+                    label="Deal Name"
+                    required
+                    value={dealName}
+                    onChange={(e) => setDealName(e.target.value)}
+                  />
+                </div>
                 <Select
                   label="Pipeline"
-                  value={pipelineId}
-                  onChange={(e) => setPipelineId(e.target.value)}
-                  options={activePipelines.map((p) => ({
-                    value: p.id,
-                    label: p.pipelineName,
-                  }))}
-                />
+                  value={activePipelineId}
+                  onChange={(e) => {
+                    setPipelineId(e.target.value);
+                    setStageId('');
+                  }}
+                >
+                  {pipelines.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.pipelineName}
+                      {p.isDefault ? ' (Default)' : ''}
+                    </option>
+                  ))}
+                </Select>
                 <Select
                   label="Initial Stage"
-                  value={resolvedStageId}
+                  value={activeStageId}
                   onChange={(e) => setStageId(e.target.value)}
-                  options={openStagesForPipeline.map((s) => ({
-                    value: s.id,
-                    label: s.stageName,
-                  }))}
-                />
+                >
+                  {openStages.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.stageName}
+                    </option>
+                  ))}
+                </Select>
                 <Input
-                  label={`Deal Value (${workspace.currencyCode})`}
+                  label="Deal Value"
                   type="number"
                   min={0}
+                  step="any"
                   required
                   value={dealValue}
                   onChange={(e) => setDealValue(e.target.value)}
                 />
                 <Input
-                  label="Expected Closing Date"
+                  label="Expected Close Date"
                   type="date"
-                  required
                   value={expectedClosingDate}
                   onChange={(e) => setExpectedClosingDate(e.target.value)}
                 />
               </div>
             )}
-          </div>
+          </section>
 
           <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
-            <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+            <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" size="sm">
-              Confirm Conversion
+            <Button type="submit" variant="primary" disabled={isSubmitting}>
+              {isSubmitting ? 'Converting...' : 'Convert Lead'}
             </Button>
           </div>
         </form>

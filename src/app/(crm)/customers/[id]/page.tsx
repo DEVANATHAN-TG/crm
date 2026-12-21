@@ -1,48 +1,50 @@
 'use client';
 
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
+  AlertTriangle,
   Archive,
   ArrowLeft,
   Briefcase,
-  CheckCircle2,
-  Circle,
   Clock,
   Edit3,
-  Globe,
   History,
   MessageSquarePlus,
   Plus,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
   Star,
   Users,
 } from 'lucide-react';
-import { useAppDispatch, useAppSelector } from '@/store/hooks';
-import {
-  canAccessRecord,
-  hasAction,
-  selectCurrentPermissions,
-  selectCurrentUser,
-} from '@/store/rbac';
-import {
-  addContact,
-  appendHistory,
-  logInteraction,
-  setPrimaryContact,
-  toggleArchiveCompany,
-  toggleTaskComplete,
-  updateCompany,
-  updateContact,
-} from '@/store/slices/crmSlice';
+import { useAppSelector } from '@/store/hooks';
+import { hasAction, selectCurrentPermissions } from '@/store/rbac';
 import {
   Company,
   Contact,
   CustomerInteraction,
   HistoryRecord,
 } from '@/types/crm';
+import {
+  companiesApi,
+  Company360Tab,
+  mapCompanyDto,
+} from '@/lib/api/companies';
+import {
+  BackendContactDto,
+  contactsApi,
+  ContactWithVersion,
+  mapContactDto,
+} from '@/lib/api/contacts';
+import {
+  BackendInteractionDto,
+  interactionsApi,
+  mapInteractionDto,
+} from '@/lib/api/interactions';
+import { ApiError } from '@/lib/api/client';
+import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
 import {
   formatCurrency,
   formatDateTime,
@@ -51,447 +53,420 @@ import {
 import { Button, Select, StatusDot, useToast } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { EmptyState } from '@/components/shared/EmptyState';
-import { PermissionGate } from '@/components/shared/PermissionGate';
 import { ActivityTimeline } from '@/components/shared/ActivityTimeline';
 import { InteractionModal } from '@/components/shared/InteractionModal';
+import { ArchiveConfirmModal } from '@/components/shared/ArchiveConfirmModal';
 import { CompanyFormModal } from '@/components/customers/CompanyFormModal';
 import { ContactFormModal } from '@/components/customers/ContactFormModal';
 
-let companyDetailHistSeq = 1;
-function createCompanyDetailHistory(
-  entityId: string,
-  actionType: string,
-  performedBy: string,
-  previousValue?: string,
-  newValue?: string
-): HistoryRecord {
-  const id = `hist_comp_det_${companyDetailHistSeq++}`;
-  return {
-    id,
-    entityType: 'Company',
-    entityId,
-    actionType,
-    previousValue,
-    newValue,
-    performedBy,
-    createdAt: new Date().toISOString(),
-  };
+interface TabDealItem {
+  _id?: string;
+  id?: string;
+  dealName: string;
+  dealValue: number;
+  closureStatus: string;
+  serviceProduct?: string;
+}
+
+interface TabTaskItem {
+  _id?: string;
+  id?: string;
+  taskTitle: string;
+  dueAt: string;
+  status: string;
+  priority: string;
+}
+
+interface ActivityEntry {
+  kind: 'history' | 'interaction';
+  timestamp: string;
+  item: Record<string, unknown>;
 }
 
 function Company360Content() {
   const params = useParams<{ id: string }>();
   const companyId = params?.id ?? '';
-  const [now, setNow] = useState<number | null>(null);
+  const { toast } = useToast();
 
+  const workspace = useAppSelector((s) => s.workspace.workspace);
+  const permissions = useAppSelector(selectCurrentPermissions);
+  const { employees: employeeOptions } = useEmployeeOptions();
+
+  const canViewCustomers = hasAction(permissions, 'Customers', 'View');
+  const canEditCustomers = hasAction(permissions, 'Customers', 'Edit');
+  const canAssignCustomers = hasAction(permissions, 'Customers', 'Assign');
+  const canDeleteCustomers = hasAction(permissions, 'Customers', 'Delete');
+  const canCreateCustomers = hasAction(permissions, 'Customers', 'Create');
+
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
     const id = requestAnimationFrame(() => setNow(Date.now()));
     return () => cancelAnimationFrame(id);
   }, []);
 
-  const dispatch = useAppDispatch();
-  const { toast } = useToast();
-  const workspace = useAppSelector((s) => s.workspace.workspace);
-  const currentUser = useAppSelector(selectCurrentUser);
-  const permissions = useAppSelector(selectCurrentPermissions);
-  const employees = useAppSelector((s) => s.employees.employees);
-  const reportingHierarchy = useAppSelector(
-    (s) => s.employees.reportingHierarchy
-  );
-  const companies = useAppSelector((s) => s.crm.companies);
-  const contacts = useAppSelector((s) => s.crm.contacts);
-  const deals = useAppSelector((s) => s.crm.deals);
-  const pipelines = useAppSelector((s) => s.crm.pipelines);
-  const tasks = useAppSelector((s) => s.crm.tasks);
-  const histories = useAppSelector((s) => s.crm.histories);
-  const interactions = useAppSelector((s) => s.crm.interactions);
+  const [company, setCompany] = useState<Company | null>(null);
+  const [version, setVersion] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [isForbidden, setIsForbidden] = useState(false);
+  const [versionConflict, setVersionConflict] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
 
-  const canViewCustomers = hasAction(permissions, 'Customers', 'View');
-  const canEditCustomers = hasAction(permissions, 'Customers', 'Edit');
-  const canAssignCustomers = hasAction(permissions, 'Customers', 'Assign');
+  const [activeTab, setActiveTab] = useState<Company360Tab>('contacts');
+  const [tabTick, setTabTick] = useState(0);
+  const [tabLoading, setTabLoading] = useState(false);
+  const [tabForbidden, setTabForbidden] = useState(false);
+  const [tabError, setTabError] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<
-    'contacts' | 'deals' | 'tasks' | 'activity'
-  >('contacts');
+  const [contactsTab, setContactsTab] = useState<ContactWithVersion[]>([]);
+  const [dealsTab, setDealsTab] = useState<TabDealItem[]>([]);
+  const [tasksTab, setTasksTab] = useState<TabTaskItem[]>([]);
+  const [historiesTab, setHistoriesTab] = useState<HistoryRecord[]>([]);
+  const [interactionsTab, setInteractionsTab] = useState<CustomerInteraction[]>([]);
 
   const [editCompanyOpen, setEditCompanyOpen] = useState(false);
   const [contactModalOpen, setContactModalOpen] = useState(false);
-  const [editingContact, setEditingContact] = useState<Contact | null>(null);
+  const [editingContact, setEditingContact] = useState<ContactWithVersion | null>(null);
   const [interactionModalOpen, setInteractionModalOpen] = useState(false);
+  const [archiveModalOpen, setArchiveModalOpen] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
 
-  const company = useMemo(
-    () => companies.find((c) => c.id === companyId),
-    [companies, companyId]
-  );
+  const reloadCompany = useCallback(() => {
+    setIsLoading(true);
+    setError(null);
+    setIsForbidden(false);
+    setVersionConflict(false);
+    setReloadTick((t) => t + 1);
+    setTabTick((t) => t + 1);
+  }, []);
 
-  const isAuthorized =
-    canViewCustomers &&
-    Boolean(company) &&
-    canAccessRecord({
-      permissions,
-      currentUserId: currentUser.id,
-      module: 'Customers',
-      ownerId: company?.createdBy,
-      assignedToId: company?.assignedEmployeeId,
-      reportingHierarchy,
-      employees,
-    });
+  useEffect(() => {
+    if (!companyId || !canViewCustomers) return;
 
-  const companyContacts = useMemo(
-    () => contacts.filter((ct) => !ct.isArchived && ct.companyId === companyId),
-    [contacts, companyId]
-  );
+    let active = true;
+    companiesApi
+      .getCompany(companyId)
+      .then((res) => {
+        if (!active) return;
+        const mapped = mapCompanyDto(res.company);
+        setCompany(mapped.company);
+        setVersion(mapped.version);
+        setError(null);
+        setIsForbidden(false);
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiError) {
+          if (err.status === 403) setIsForbidden(true);
+          else if (err.status === 404) setCompany(null);
+          else setError(err.message);
+        } else {
+          setError('Failed to load company.');
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
 
-  const companyDeals = useMemo(
-    () => deals.filter((d) => !d.isArchived && d.companyId === companyId),
-    [deals, companyId]
-  );
+    return () => {
+      active = false;
+    };
+  }, [companyId, canViewCustomers, reloadTick]);
 
-  const companyDealIds = useMemo(
-    () => new Set(companyDeals.map((d) => d.id)),
-    [companyDeals]
-  );
+  useEffect(() => {
+    if (!companyId || !company) return;
 
-  const companyContactIds = useMemo(
-    () => new Set(companyContacts.map((c) => c.id)),
-    [companyContacts]
-  );
+    let active = true;
+    companiesApi
+      .getCompany360(companyId, activeTab)
+      .then((res) => {
+        if (!active) return;
+        setTabForbidden(false);
+        setTabError(null);
+        if (activeTab === 'contacts') {
+          setContactsTab((res.items as BackendContactDto[]).map(mapContactDto));
+        } else if (activeTab === 'deals') {
+          setDealsTab(res.items as TabDealItem[]);
+        } else if (activeTab === 'tasks') {
+          setTasksTab(res.items as TabTaskItem[]);
+        } else {
+          const entries = res.items as ActivityEntry[];
+          const hList: HistoryRecord[] = [];
+          const iList: CustomerInteraction[] = [];
+          for (const e of entries) {
+            if (e.kind === 'history') {
+              const h = e.item;
+              hList.push({
+                id: String(h.id ?? h._id ?? ''),
+                entityType: 'Company',
+                entityId: companyId,
+                actionType: String(h.actionType ?? 'Updated'),
+                previousValue:
+                  h.previousValue != null ? JSON.stringify(h.previousValue) : undefined,
+                newValue: h.newValue != null ? JSON.stringify(h.newValue) : undefined,
+                performedBy: String(h.performedBy ?? ''),
+                createdAt: String(h.createdAt ?? e.timestamp),
+              });
+            } else {
+              iList.push(
+                mapInteractionDto(e.item as unknown as BackendInteractionDto)
+              );
+            }
+          }
+          setHistoriesTab(hList);
+          setInteractionsTab(iList);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiError && err.status === 403) {
+          setTabForbidden(true);
+        } else {
+          setTabError(
+            err instanceof ApiError ? err.message : 'Failed to load tab data.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setTabLoading(false);
+      });
 
-  const linkedTasks = useMemo(
-    () =>
-      tasks.filter(
-        (t) =>
-          !t.isArchived &&
-          ((t.relatedEntityType === 'Company' &&
-            t.relatedEntityId === companyId) ||
-            (t.relatedEntityType === 'Deal' &&
-              t.relatedEntityId &&
-              companyDealIds.has(t.relatedEntityId)) ||
-            (t.relatedEntityType === 'Contact' &&
-              t.relatedEntityId &&
-              companyContactIds.has(t.relatedEntityId)))
-      ),
-    [tasks, companyId, companyDealIds, companyContactIds]
-  );
+    return () => {
+      active = false;
+    };
+  }, [companyId, company, activeTab, tabTick]);
 
-  const companyHistories = useMemo(
-    () =>
-      histories
-        .filter((h) => h.entityType === 'Company' && h.entityId === companyId)
-        .sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        ),
-    [histories, companyId]
-  );
-
-  const companyInteractions = useMemo(
-    () =>
-      interactions
-        .filter((i) => i.entityType === 'Company' && i.entityId === companyId)
-        .sort(
-          (a, b) =>
-            new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime()
-        ),
-    [interactions, companyId]
-  );
-
-  const getEmployeeName = (employeeId?: string) =>
-    employees.find((e) => e.id === employeeId)?.fullName ?? 'Unassigned';
-
-  const getStageLabel = (pipelineId: string, stageId: string) => {
-    const pipeline = pipelines.find((p) => p.id === pipelineId);
-    const stage = pipeline?.stages.find((s) => s.id === stageId);
-    return stage
-      ? `${pipeline?.pipelineName ?? ''} · ${stage.stageName}`
-      : stageId;
+  const handleOwnerChange = async (nextOwnerId: string) => {
+    if (!company || !canAssignCustomers) return;
+    setVersionConflict(false);
+    try {
+      await companiesApi.updateCompany(company.id, {
+        assignedEmployeeId: nextOwnerId || null,
+        expectedVersion: version,
+      });
+      toast({ title: 'Company owner updated', variant: 'success' });
+      reloadCompany();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && err.code === 'VERSION_CONFLICT') {
+        setVersionConflict(true);
+      }
+      toast({
+        title: 'Update failed',
+        description: err instanceof ApiError ? err.message : 'Failed to update owner.',
+        variant: 'error',
+      });
+    }
   };
 
-  if (!canViewCustomers || !company || !isAuthorized) {
+  const handleSetPrimary = async (contact: Contact) => {
+    try {
+      await contactsApi.setPrimaryContact(contact.id);
+      toast({ title: `${contact.fullName} set as primary`, variant: 'success' });
+      setTabTick((t) => t + 1);
+    } catch (err) {
+      toast({
+        title: 'Failed to set primary',
+        description: err instanceof ApiError ? err.message : 'Try again.',
+        variant: 'error',
+      });
+    }
+  };
+
+  const handleArchiveConfirm = async () => {
+    if (!company) return;
+    setArchiveError(null);
+    try {
+      if (company.isArchived) {
+        await companiesApi.restoreCompany(company.id);
+        toast({ title: 'Company restored', variant: 'success' });
+      } else {
+        await companiesApi.archiveCompany(company.id);
+        toast({ title: 'Company archived', variant: 'success' });
+      }
+      setArchiveModalOpen(false);
+      reloadCompany();
+    } catch (err) {
+      setArchiveError(
+        err instanceof ApiError ? err.message : 'Operation blocked.'
+      );
+    }
+  };
+
+  const handleLogInteraction = async (interaction: CustomerInteraction) => {
+    if (!company) return;
+    try {
+      await interactionsApi.createInteraction({
+        entityType: 'Company',
+        entityId: company.id,
+        channel: interaction.channel,
+        direction: interaction.direction,
+        summary: interaction.summary,
+        occurredAt: interaction.occurredAt,
+      });
+      toast({ title: 'Interaction logged', variant: 'success' });
+      setTabTick((t) => t + 1);
+    } catch (err) {
+      toast({
+        title: 'Failed to log interaction',
+        description: err instanceof ApiError ? err.message : 'Try again.',
+        variant: 'error',
+      });
+    }
+  };
+
+  if (!canViewCustomers || isForbidden) {
     return (
-      <div className="mx-auto mt-12 max-w-lg">
-        <EmptyState
-          icon={ShieldAlert}
-          title={!company ? 'Company Not Found' : 'Access Restricted'}
-          description={
-            !company
-              ? `Company "${companyId}" could not be found in ${workspace.companyName}.`
-              : 'You do not have permission or record visibility scope to view this company.'
-          }
-          action={
-            <Link
-              href="/customers"
-              className="inline-flex h-8 items-center gap-1.5 rounded-[var(--radius-sm)] bg-[var(--accent)] px-3 text-xs font-medium text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)]"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Customers
-            </Link>
-          }
-        />
+      <div className="mx-auto max-w-2xl rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+        <ShieldAlert className="mx-auto h-10 w-10 text-[var(--status-lost)]" />
+        <h1 className="mt-3 text-lg font-bold text-[var(--text-primary)]">
+          Access Restricted
+        </h1>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          You do not have permission to view this company.
+        </p>
+        <Link href="/customers" className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)] hover:underline">
+          <ArrowLeft className="h-3.5 w-3.5" /> Back to Customers
+        </Link>
       </div>
     );
   }
 
-  const handleSaveCompany = (updated: Company) => {
-    dispatch(updateCompany(updated));
-    dispatch(
-      appendHistory(
-        createCompanyDetailHistory(
-          updated.id,
-          'Company Updated',
-          currentUser.id,
-          `${company.companyName} (${company.industry ?? '—'})`,
-          `${updated.companyName} (${updated.industry ?? '—'})`
-        )
-      )
+  if (isLoading) {
+    return (
+      <div className="space-y-4">
+        <div className="h-12 w-64 animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-subtle)]" />
+        <div className="h-48 animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]" />
+      </div>
     );
-    toast({ title: 'Company updated', variant: 'success' });
-  };
+  }
 
-  const handleReassignOwner = (newOwnerId: string) => {
-    const prevOwner = getEmployeeName(company.assignedEmployeeId);
-    const nextOwner = getEmployeeName(newOwnerId || undefined);
-    dispatch(
-      updateCompany({
-        ...company,
-        assignedEmployeeId: newOwnerId || undefined,
-        updatedAt: new Date().toISOString(),
-      })
+  if (error || !company) {
+    return (
+      <div className="mx-auto max-w-2xl rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+        <AlertTriangle className="mx-auto h-8 w-8 text-[var(--status-lost)]" />
+        <h1 className="mt-3 text-base font-semibold text-[var(--text-primary)]">
+          {error ?? 'Company not found'}
+        </h1>
+        <div className="mt-4 flex justify-center gap-2">
+          <Button variant="secondary" size="sm" onClick={reloadCompany} icon={<RefreshCw className="h-3.5 w-3.5" />}>
+            Retry
+          </Button>
+          <Link href="/customers">
+            <Button variant="secondary" size="sm">Back to Customers</Button>
+          </Link>
+        </div>
+      </div>
     );
-    dispatch(
-      appendHistory(
-        createCompanyDetailHistory(
-          company.id,
-          'Owner Reassigned',
-          currentUser.id,
-          prevOwner,
-          nextOwner
-        )
-      )
-    );
-    toast({ title: 'Owner updated', description: `Assigned to ${nextOwner}` });
-  };
-
-  const handleToggleArchive = () => {
-    const nextArchived = !company.isArchived;
-    dispatch(toggleArchiveCompany(company.id));
-    dispatch(
-      appendHistory(
-        createCompanyDetailHistory(
-          company.id,
-          nextArchived ? 'Company Soft-Archived' : 'Company Restored',
-          currentUser.id,
-          `isArchived: ${company.isArchived}`,
-          `isArchived: ${nextArchived}`
-        )
-      )
-    );
-    toast({
-      title: nextArchived ? 'Company archived' : 'Company restored',
-      description: company.companyName,
-      actionLabel: 'Undo',
-      onAction: () => dispatch(toggleArchiveCompany(company.id)),
-    });
-  };
-
-  const handleSaveContact = (saved: Contact) => {
-    const exists = contacts.some((c) => c.id === saved.id);
-    if (exists) {
-      dispatch(updateContact(saved));
-    } else {
-      dispatch(addContact(saved));
-    }
-
-    dispatch(
-      appendHistory(
-        createCompanyDetailHistory(
-          company.id,
-          exists ? 'Contact Updated' : 'Contact Added',
-          currentUser.id,
-          undefined,
-          `${saved.fullName} (${saved.email})`
-        )
-      )
-    );
-    toast({
-      title: exists ? 'Contact updated' : 'Contact added',
-      description: saved.fullName,
-      variant: 'success',
-    });
-  };
-
-  const handleTogglePrimaryContact = (contactId: string) => {
-    if (!canEditCustomers) return;
-    const target = contacts.find((c) => c.id === contactId);
-    dispatch(setPrimaryContact({ companyId: company.id, contactId }));
-    if (target) {
-      dispatch(
-        appendHistory(
-          createCompanyDetailHistory(
-            company.id,
-            'Primary Contact Changed',
-            currentUser.id,
-            undefined,
-            target.fullName
-          )
-        )
-      );
-      toast({ title: `${target.fullName} set as primary contact` });
-    }
-  };
-
-  const handleToggleTaskStatus = (taskId: string) => {
-    dispatch(toggleTaskComplete({ taskId }));
-  };
-
-  const handleAddInteraction = (interaction: CustomerInteraction) => {
-    dispatch(logInteraction(interaction));
-    toast({ title: 'Interaction logged', variant: 'success' });
-  };
-
-  const openDealsValue = companyDeals
-    .filter((d) => d.closureStatus === 'Open')
-    .reduce((sum, d) => sum + d.dealValue, 0);
+  }
 
   return (
     <div className="space-y-5">
-      <div>
-        <Link
-          href="/customers"
-          className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--accent)] hover:underline"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Customers
+      <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+        <Link href="/customers" className="inline-flex items-center gap-1 hover:text-[var(--text-primary)]">
+          <ArrowLeft className="h-3.5 w-3.5" /> Customers
         </Link>
-
-        <PageHeader
-          title={company.companyName}
-          subtitle={`${company.industry ?? 'Company'} · ${
-            company.location ?? 'No location'
-          }`}
-          secondarySlot={
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusDot status={company.isArchived ? 'Archived' : 'Active'} />
-              <PermissionGate module="Customers" action="Log">
-                {!company.isArchived && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    icon={<MessageSquarePlus className="h-3.5 w-3.5" />}
-                    onClick={() => setInteractionModalOpen(true)}
-                  >
-                    Log Interaction
-                  </Button>
-                )}
-              </PermissionGate>
-              <PermissionGate module="Customers" action="Edit">
-                {!company.isArchived && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    icon={<Edit3 className="h-3.5 w-3.5" />}
-                    onClick={() => setEditCompanyOpen(true)}
-                  >
-                    Edit
-                  </Button>
-                )}
-              </PermissionGate>
-              <PermissionGate module="Customers" action="Delete">
-                <Button
-                  variant={company.isArchived ? 'secondary' : 'danger'}
-                  size="sm"
-                  icon={
-                    company.isArchived ? (
-                      <RotateCcw className="h-3.5 w-3.5" />
-                    ) : (
-                      <Archive className="h-3.5 w-3.5" />
-                    )
-                  }
-                  onClick={handleToggleArchive}
-                >
-                  {company.isArchived ? 'Restore' : 'Archive'}
-                </Button>
-              </PermissionGate>
-            </div>
-          }
-        />
+        <span>/</span>
+        <span className="font-medium text-[var(--text-primary)]">{company.companyName}</span>
       </div>
 
-      {/* Summary Strip */}
-      <div className="grid grid-cols-1 gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:grid-cols-4">
-        <div>
-          <p className="text-xs text-[var(--text-muted)]">Open Pipeline</p>
-          <p className="mt-1 text-[16px] font-semibold text-[var(--text-primary)] tabular-nums">
-            {formatCurrency(openDealsValue, workspace.currencyCode)}
-          </p>
-        </div>
-        <div>
-          <p className="text-xs text-[var(--text-muted)]">Contacts</p>
-          <p className="mt-1 text-[16px] font-semibold text-[var(--text-primary)] tabular-nums">
-            {companyContacts.length}
-          </p>
-        </div>
-        <div>
-          <p className="text-xs text-[var(--text-muted)]">Website</p>
-          {company.website ? (
-            <a
-              href={company.website}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-1 inline-flex items-center gap-1 text-[13px] font-medium text-[var(--accent)] hover:underline truncate"
-            >
-              <Globe className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{company.website}</span>
-            </a>
-          ) : (
-            <p className="mt-1 text-[13px] text-[var(--text-muted)]">—</p>
-          )}
-        </div>
-        <div>
-          <p className="text-xs text-[var(--text-muted)]">Account Owner</p>
-          {canAssignCustomers && !company.isArchived ? (
-            <div className="mt-1">
-              <Select
-                value={company.assignedEmployeeId ?? ''}
-                onChange={(e) => handleReassignOwner(e.target.value)}
-              >
-                <option value="">Unassigned</option>
-                {employees
-                  .filter((e) => !e.isArchived)
-                  .map((emp) => (
+      <PageHeader
+        title={company.companyName}
+        subtitle={
+          [company.industry, company.website].filter(Boolean).join(' · ') ||
+          'Client organization'
+        }
+        primaryAction={
+          <div className="flex flex-wrap items-center gap-2">
+            {canAssignCustomers && (
+              <div className="w-48">
+                <Select
+                  aria-label="Company owner"
+                  value={company.assignedEmployeeId ?? ''}
+                  onChange={(e) => void handleOwnerChange(e.target.value)}
+                >
+                  <option value="">Unassigned</option>
+                  {employeeOptions.map((emp) => (
                     <option key={emp.id} value={emp.id}>
                       {emp.fullName}
                     </option>
                   ))}
-              </Select>
-            </div>
-          ) : (
-            <p className="mt-1 text-[13px] font-medium text-[var(--text-primary)]">
-              {getEmployeeName(company.assignedEmployeeId)}
-            </p>
-          )}
-        </div>
-      </div>
+                </Select>
+              </div>
+            )}
+            {canEditCustomers && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Edit3 className="h-3.5 w-3.5" />}
+                onClick={() => setEditCompanyOpen(true)}
+              >
+                Edit
+              </Button>
+            )}
+            {canDeleteCustomers && (
+              <Button
+                variant={company.isArchived ? 'secondary' : 'danger'}
+                size="sm"
+                icon={
+                  company.isArchived ? (
+                    <RotateCcw className="h-3.5 w-3.5" />
+                  ) : (
+                    <Archive className="h-3.5 w-3.5" />
+                  )
+                }
+                onClick={() => {
+                  setArchiveError(null);
+                  setArchiveModalOpen(true);
+                }}
+              >
+                {company.isArchived ? 'Restore' : 'Archive'}
+              </Button>
+            )}
+          </div>
+        }
+      />
 
-      {/* Section Tabs */}
+      {versionConflict && (
+        <div className="flex items-center justify-between rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-4 py-3 text-xs text-[var(--status-lost)]">
+          <span>This record was changed by someone else. Reload and try again.</span>
+          <Button variant="secondary" size="sm" onClick={reloadCompany} icon={<RefreshCw className="h-3 w-3" />}>
+            Reload
+          </Button>
+        </div>
+      )}
+
+      {archiveError && (
+        <div
+          role="alert"
+          className="rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-4 py-3 text-xs text-[var(--status-lost)]"
+        >
+          {archiveError}
+        </div>
+      )}
+
+      {/* Tabs */}
       <div className="flex flex-wrap items-center gap-1 border-b border-[var(--border)]">
-        {[
-          { key: 'contacts', label: `Contacts (${companyContacts.length})`, icon: Users },
-          { key: 'deals', label: `Deals (${companyDeals.length})`, icon: Briefcase },
-          { key: 'tasks', label: `Tasks (${linkedTasks.length})`, icon: Clock },
-          {
-            key: 'activity',
-            label: `Activity (${companyInteractions.length + companyHistories.length})`,
-            icon: History,
-          },
-        ].map((tab) => {
+        {(
+          [
+            { key: 'contacts', label: 'Contacts', icon: Users },
+            { key: 'deals', label: 'Deals', icon: Briefcase },
+            { key: 'tasks', label: 'Tasks', icon: Clock },
+            { key: 'activity', label: 'Activity & History', icon: History },
+          ] as Array<{ key: Company360Tab; label: string; icon: React.ComponentType<{ className?: string }> }>
+        ).map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.key;
           return (
             <button
               key={tab.key}
               type="button"
-              onClick={() => setActiveTab(tab.key as typeof activeTab)}
-              className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-[13px] font-medium transition-colors cursor-pointer ${
+              onClick={() => {
+                setActiveTab(tab.key);
+                setTabLoading(true);
+                setTabForbidden(false);
+                setTabError(null);
+              }}
+              className={`inline-flex items-center gap-1.5 border-b-2 px-4 py-2.5 text-xs font-medium transition-colors cursor-pointer ${
                 active
                   ? 'border-[var(--accent)] text-[var(--accent)]'
                   : 'border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -504,82 +479,91 @@ function Company360Content() {
         })}
       </div>
 
-      {/* Tab Content */}
-      {activeTab === 'contacts' && (
+      {/* Tab Body */}
+      {tabForbidden ? (
+        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
+          <ShieldAlert className="mx-auto h-8 w-8 text-[var(--status-lost)]" />
+          <p className="mt-2 text-sm font-semibold text-[var(--text-primary)]">
+            Access Restricted
+          </p>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+            You do not have permission to view this tab.
+          </p>
+        </div>
+      ) : tabError ? (
+        <div className="rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 p-4 text-xs text-[var(--status-lost)]">
+          {tabError}
+        </div>
+      ) : tabLoading ? (
+        <div className="h-40 animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]" />
+      ) : activeTab === 'contacts' ? (
         <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">
-              Stakeholders &amp; Contacts
-            </h2>
-            <PermissionGate module="Customers" action="Create">
-              {!company.isArchived && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  icon={<Plus className="h-3.5 w-3.5" />}
-                  onClick={() => {
-                    setEditingContact(null);
-                    setContactModalOpen(true);
-                  }}
-                >
-                  Add Contact
-                </Button>
-              )}
-            </PermissionGate>
-          </div>
-
-          {companyContacts.length === 0 ? (
+          {canCreateCustomers && !company.isArchived && (
+            <div className="flex justify-end">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Plus className="h-3.5 w-3.5" />}
+                onClick={() => {
+                  setEditingContact(null);
+                  setContactModalOpen(true);
+                }}
+              >
+                Add Contact
+              </Button>
+            </div>
+          )}
+          {contactsTab.length === 0 ? (
             <EmptyState
-              icon={Users}
-              title="No contacts linked yet"
-              description="Add a stakeholder contact to track conversations and primary points of contact."
+              title="No contacts yet"
+              description="Add a primary contact for this company."
             />
           ) : (
-            <div className="divide-y divide-[var(--border)] rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
-              {companyContacts.map((ct) => (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {contactsTab.map((row) => (
                 <div
-                  key={ct.id}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                  key={row.contact.id}
+                  className="flex items-start justify-between rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4"
                 >
-                  <div className="min-w-0">
+                  <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-medium text-[var(--text-primary)]">
-                        {ct.fullName}
+                      <span className="text-sm font-semibold text-[var(--text-primary)]">
+                        {row.contact.fullName}
                       </span>
-                      {ct.isPrimary && (
-                        <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--accent)]">
-                          <Star className="h-3 w-3 fill-current" />
-                          Primary
-                        </span>
+                      {row.contact.isPrimary && (
+                        <StatusDot status="Primary" tone="qualified" />
                       )}
                     </div>
-                    <p className="text-xs text-[var(--text-secondary)]">
-                      {ct.designation ? `${ct.designation} · ` : ''}
-                      {ct.email} · {ct.phone}
+                    <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                      {row.contact.email}
+                    </p>
+                    <p className="text-xs tabular-nums text-[var(--text-muted)]">
+                      {row.contact.phone}
                     </p>
                   </div>
-
-                  <div className="flex items-center gap-2">
-                    {canEditCustomers && !ct.isPrimary && !company.isArchived && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleTogglePrimaryContact(ct.id)}
+                  <div className="flex items-center gap-1">
+                    {canEditCustomers && !row.contact.isPrimary && (
+                      <button
+                        type="button"
+                        title="Set as primary contact"
+                        onClick={() => void handleSetPrimary(row.contact)}
+                        className="rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--accent)] cursor-pointer"
                       >
-                        Set Primary
-                      </Button>
+                        <Star className="h-4 w-4" />
+                      </button>
                     )}
-                    {canEditCustomers && !company.isArchived && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
+                    {canEditCustomers && (
+                      <button
+                        type="button"
+                        title="Edit contact"
                         onClick={() => {
-                          setEditingContact(ct);
+                          setEditingContact(row);
                           setContactModalOpen(true);
                         }}
+                        className="rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
                       >
-                        Edit
-                      </Button>
+                        <Edit3 className="h-4 w-4" />
+                      </button>
                     )}
                   </div>
                 </div>
@@ -587,114 +571,94 @@ function Company360Content() {
             </div>
           )}
         </div>
-      )}
-
-      {activeTab === 'deals' && (
-        <div className="space-y-3">
-          {companyDeals.length === 0 ? (
-            <EmptyState
-              icon={Briefcase}
-              title="No deals for this company"
-              description="Opportunities linked to this company will appear here."
-            />
-          ) : (
-            <div className="divide-y divide-[var(--border)] rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
-              {companyDeals.map((deal) => (
+      ) : activeTab === 'deals' ? (
+        dealsTab.length === 0 ? (
+          <EmptyState
+            title="No deals yet"
+            description="Deals linked to this company will appear here."
+          />
+        ) : (
+          <div className="space-y-2">
+            {dealsTab.map((d) => {
+              const id = d.id ?? d._id ?? '';
+              return (
                 <Link
-                  key={deal.id}
-                  href={`/deals/${deal.id}`}
-                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-[var(--surface-subtle)]"
+                  key={id}
+                  href={`/deals/${id}`}
+                  className="flex items-center justify-between rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4 hover:border-[var(--accent)]"
                 >
                   <div>
-                    <p className="font-medium text-[var(--text-primary)]">
-                      {deal.dealName}
+                    <p className="text-sm font-semibold text-[var(--text-primary)]">
+                      {d.dealName}
                     </p>
                     <p className="text-xs text-[var(--text-secondary)]">
-                      {getStageLabel(deal.pipelineId, deal.dealStageId)}
+                      {d.serviceProduct ?? 'Deal'}
                     </p>
                   </div>
-                  <div className="flex items-center gap-4">
-                    <StatusDot status={deal.closureStatus} />
-                    <span className="font-semibold text-[var(--text-primary)] tabular-nums">
-                      {formatCurrency(deal.dealValue, workspace.currencyCode)}
+                  <div className="flex items-center gap-3">
+                    <StatusDot status={d.closureStatus} />
+                    <span className="text-sm font-semibold tabular-nums text-[var(--text-primary)]">
+                      {formatCurrency(Number(d.dealValue ?? 0), workspace.currencyCode)}
                     </span>
                   </div>
                 </Link>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {activeTab === 'tasks' && (
-        <div className="space-y-3">
-          {linkedTasks.length === 0 ? (
-            <EmptyState
-              icon={Clock}
-              title="No tasks linked"
-              description="Follow-ups and tasks related to this company will appear here."
-            />
-          ) : (
-            <div className="divide-y divide-[var(--border)] rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
-              {linkedTasks.map((task) => {
-                const isDone = task.status === 'Completed';
-                const overdue = isTaskOverdue(task.dueAt, task.status, now);
-                return (
-                  <div
-                    key={task.id}
-                    className="flex items-center justify-between gap-3 px-4 py-3"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => handleToggleTaskStatus(task.id)}
-                        aria-label="Toggle task complete"
-                        className="text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
-                      >
-                        {isDone ? (
-                          <CheckCircle2 className="h-4 w-4 text-[var(--status-won)]" />
-                        ) : (
-                          <Circle className="h-4 w-4" />
-                        )}
-                      </button>
-                      <div className="min-w-0">
-                        <p
-                          className={`truncate font-medium ${
-                            isDone
-                              ? 'line-through text-[var(--text-muted)]'
-                              : 'text-[var(--text-primary)]'
-                          }`}
-                        >
-                          {task.taskTitle}
-                        </p>
-                        <p
-                          className={`text-xs tabular-nums ${
-                            overdue
-                              ? 'text-[var(--status-lost)]'
-                              : 'text-[var(--text-muted)]'
-                          }`}
-                        >
-                          Due {formatDateTime(task.dueAt, workspace.timeZone)} ·{' '}
-                          {getEmployeeName(task.assignedEmployeeId)}
-                        </p>
-                      </div>
-                    </div>
-                    <StatusDot status={overdue ? 'Overdue' : task.status} />
+              );
+            })}
+          </div>
+        )
+      ) : activeTab === 'tasks' ? (
+        tasksTab.length === 0 ? (
+          <EmptyState
+            title="No tasks yet"
+            description="Tasks linked to this company will appear here."
+          />
+        ) : (
+          <div className="space-y-2">
+            {tasksTab.map((t) => {
+              const id = t.id ?? t._id ?? '';
+              const overdue = isTaskOverdue(t.dueAt, t.status, now);
+              return (
+                <div
+                  key={id}
+                  className="flex items-center justify-between rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4"
+                >
+                  <div>
+                    <p className="text-sm font-medium text-[var(--text-primary)]">
+                      {t.taskTitle}
+                    </p>
+                    <p
+                      className={`text-xs ${overdue ? 'text-[var(--status-lost)]' : 'text-[var(--text-muted)]'}`}
+                    >
+                      Due: {formatDateTime(t.dueAt, workspace.timeZone)}
+                    </p>
                   </div>
-                );
-              })}
+                  <StatusDot status={t.status} />
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : (
+        <div className="space-y-3">
+          {canEditCustomers && (
+            <div className="flex justify-end">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<MessageSquarePlus className="h-3.5 w-3.5" />}
+                onClick={() => setInteractionModalOpen(true)}
+              >
+                Log Activity
+              </Button>
             </div>
           )}
+          <ActivityTimeline
+            histories={historiesTab}
+            interactions={interactionsTab}
+            onLogInteraction={() => setInteractionModalOpen(true)}
+            canLogInteraction={canEditCustomers && !company.isArchived}
+          />
         </div>
-      )}
-
-      {activeTab === 'activity' && (
-        <ActivityTimeline
-          histories={companyHistories}
-          interactions={companyInteractions}
-          canLogInteraction={!company.isArchived}
-          onLogInteraction={() => setInteractionModalOpen(true)}
-        />
       )}
 
       {editCompanyOpen && (
@@ -702,20 +666,31 @@ function Company360Content() {
           isOpen={editCompanyOpen}
           onClose={() => setEditCompanyOpen(false)}
           initialCompany={company}
-          assignableEmployees={employees.filter((e) => !e.isArchived)}
-          onSave={handleSaveCompany}
+          expectedVersion={version}
+          onSaved={() => {
+            toast({ title: 'Company updated', variant: 'success' });
+            reloadCompany();
+          }}
         />
       )}
 
       {contactModalOpen && (
         <ContactFormModal
           isOpen={contactModalOpen}
-          onClose={() => setContactModalOpen(false)}
-          initialContact={editingContact}
-          companies={companies}
+          onClose={() => {
+            setContactModalOpen(false);
+            setEditingContact(null);
+          }}
           fixedCompanyId={company.id}
-          assignableEmployees={employees.filter((e) => !e.isArchived)}
-          onSave={handleSaveContact}
+          initialContact={editingContact?.contact}
+          expectedVersion={editingContact?.version ?? 0}
+          onSaved={() => {
+            toast({
+              title: editingContact ? 'Contact updated' : 'Contact added',
+              variant: 'success',
+            });
+            setTabTick((t) => t + 1);
+          }}
         />
       )}
 
@@ -726,9 +701,18 @@ function Company360Content() {
           entityType="Company"
           entityId={company.id}
           entityLabel={company.companyName}
-          onSubmit={handleAddInteraction}
+          onSubmit={(i) => void handleLogInteraction(i)}
         />
       )}
+
+      <ArchiveConfirmModal
+        isOpen={archiveModalOpen}
+        onClose={() => setArchiveModalOpen(false)}
+        onConfirm={() => void handleArchiveConfirm()}
+        entityType="Company"
+        entityName={company.companyName}
+        isCurrentlyArchived={company.isArchived}
+      />
     </div>
   );
 }
@@ -737,7 +721,7 @@ export default function Company360Page() {
   return (
     <Suspense
       fallback={
-        <div className="p-4 text-sm text-[var(--text-muted)]">
+        <div className="p-6 text-sm text-[var(--text-secondary)]">
           Loading company...
         </div>
       }

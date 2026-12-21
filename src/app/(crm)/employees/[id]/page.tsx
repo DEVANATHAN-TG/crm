@@ -42,6 +42,7 @@ import {
   UserPermissions,
 } from '@/types/crm';
 import { useAppSelector } from '@/store/hooks';
+import { auditApi, AuditExplorerEventDto } from '@/lib/api/audit';
 import {
   buildEmptyZeroInheritancePermissions,
   getDirectReportIds,
@@ -83,7 +84,9 @@ function EmployeeDetailContent() {
 
   const workspace = useAppSelector((s) => s.workspace.workspace);
   const permissions = useAppSelector(selectCurrentPermissions);
-  const auditLogs = useAppSelector((s) => s.crm.auditLogs);
+  const [employeeAuditLogs, setEmployeeAuditLogs] = useState<
+    AuditExplorerEventDto[]
+  >([]);
 
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
@@ -303,15 +306,25 @@ function EmployeeDetailContent() {
     );
   }, [employeeId, selectedManagerId, reportingHierarchy]);
 
-  const employeeAuditLogs = useMemo(() => {
-    return auditLogs
-      .filter(
-        (log) =>
-          log.targetId === employeeId ||
-          (authAccount && log.targetId === authAccount.id)
-      )
-      .slice(0, 15);
-  }, [auditLogs, employeeId, authAccount]);
+  const canReadEmployeeAudit =
+    hasAuthority(permissions, 'View Security Audit Logs') &&
+    hasAction(permissions, 'Employees', 'View');
+
+  useEffect(() => {
+    if (!employeeId || !canReadEmployeeAudit) return;
+    let active = true;
+    auditApi
+      .getExplorer('Employee', employeeId)
+      .then((events) => {
+        if (active) setEmployeeAuditLogs(events.slice(0, 15));
+      })
+      .catch(() => {
+        if (active) setEmployeeAuditLogs([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [employeeId, canReadEmployeeAudit]);
 
   const activationExpired = isActivationExpired(authAccount, now);
 
@@ -1515,23 +1528,23 @@ function EmployeeDetailContent() {
             </p>
           ) : (
             <ul className="mt-3 divide-y divide-[var(--border)]">
-              {employeeAuditLogs.map((log) => (
+              {employeeAuditLogs.map((log, idx) => (
                 <li
-                  key={log.id}
+                  key={`${log.source}-${log.at}-${idx}`}
                   className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
                 >
                   <div>
                     <span className="font-mono font-semibold text-[var(--text-primary)]">
                       {log.action}
                     </span>
-                    {log.newValue && (
+                    {log.summary && (
                       <span className="ml-2 text-[var(--text-secondary)]">
-                        {log.newValue}
+                        {log.summary}
                       </span>
                     )}
                   </div>
                   <span className="text-[11px] text-[var(--text-muted)]">
-                    {formatRelativeTime(log.createdAt, workspace.timeZone, now)}
+                    {formatRelativeTime(log.at, workspace.timeZone, now)}
                   </span>
                 </li>
               ))}

@@ -1,49 +1,65 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import {
-  AlertTriangle,
+  AlertCircle,
   Download,
-  FileSpreadsheet,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
 } from 'lucide-react';
-import { PageHeader } from '@/components/layout/PageHeader';
 import {
-  Button,
-  ChartSkeleton,
-  Input,
-  Select,
-  TableSkeleton,
-  useToast,
-} from '@/components/ui';
-import { EmptyState } from '@/components/shared/EmptyState';
-import { useAppDispatch, useAppSelector } from '@/store/hooks';
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { useAppSelector } from '@/store/hooks';
+import { hasAction, selectCurrentPermissions } from '@/store/rbac';
+import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
+import { usePipelines } from '@/hooks/usePipelines';
+import { ApiError } from '@/lib/api/client';
 import {
-  canAccessRecord,
-  getDirectReportIds,
-  getScope,
-  getSubordinateIds,
-  hasAction,
-  selectCurrentPermissions,
-  selectCurrentUser,
-} from '@/store/rbac';
-import { appendAuditLog } from '@/store/slices/crmSlice';
+  EmployeePerformanceRow,
+  EmployeePerformanceSummary,
+  ExportFormat,
+  FollowUpsSummary,
+  LeadConversionRow,
+  LeadConversionSummary,
+  reportsApi,
+  ReportType,
+  SalesReportSummary,
+} from '@/lib/api/reports';
+import { formatCurrency } from '@/lib/formatters';
 import { LeadStatus } from '@/types/crm';
-import { formatCurrency, formatDate, isTaskOverdue } from '@/lib/formatters';
-import { getScopeVisibleEmployees } from '@/components/dashboard/dashboardFilters';
-import {
-  buildEmployeeLeaderboard,
-  buildLeadSourceData,
-  matchesReportDateRange,
-  REPORT_CATEGORY_OPTIONS,
-  ReportCategory,
-} from '@/components/reports/reportHelpers';
-import {
-  exportReportToPdf,
-  exportReportToXlsx,
-} from '@/components/reports/reportExport';
-import { ReportChartSection } from '@/components/reports/ReportChartSection';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { Button, Input, Table, TableColumn, useToast } from '@/components/ui';
+import { EmptyState } from '@/components/shared/EmptyState';
+
+type ReportTabKey = 'revenue' | 'funnel' | 'employees' | 'hygiene';
+
+const TABS: Array<{ key: ReportTabKey; label: string; exportType: ReportType }> = [
+  { key: 'revenue', label: 'Revenue & Pipeline', exportType: 'sales' },
+  { key: 'funnel', label: 'Lead Funnel', exportType: 'lead-conversion' },
+  {
+    key: 'employees',
+    label: 'Employee Performance',
+    exportType: 'employee-performance',
+  },
+  { key: 'hygiene', label: 'Win/Loss & Hygiene', exportType: 'follow-ups' },
+];
 
 const LEAD_STATUSES: LeadStatus[] = [
   'New',
@@ -55,704 +71,410 @@ const LEAD_STATUSES: LeadStatus[] = [
   'Lost',
 ];
 
-function toLocalYmd(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+const TOOLTIP_STYLE: React.CSSProperties = {
+  backgroundColor: 'var(--surface)',
+  border: '1px solid var(--border)',
+  borderRadius: 'var(--radius-md)',
+  boxShadow: 'var(--shadow-popover)',
+  color: 'var(--text-primary)',
+  fontSize: '12px',
+};
+
+const emptySubscribe = () => () => {};
+
+function getDefaultDateRange(): { dateFrom: string; dateTo: string } {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return { dateFrom: `${y}-${m}-01`, dateTo: `${y}-${m}-${d}` };
 }
 
 export default function ReportsPage() {
-  const dispatch = useAppDispatch();
+  const isClient = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
   const { toast } = useToast();
   const workspace = useAppSelector((s) => s.workspace.workspace);
-  const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
-  const employees = useAppSelector((s) => s.employees.employees);
-  const reportingHierarchy = useAppSelector(
-    (s) => s.employees.reportingHierarchy
-  );
-  const leads = useAppSelector((s) => s.crm.leads);
-  const deals = useAppSelector((s) => s.crm.deals);
-  const companies = useAppSelector((s) => s.crm.companies);
-  const contacts = useAppSelector((s) => s.crm.contacts);
-  const tasks = useAppSelector((s) => s.crm.tasks);
-  const interactions = useAppSelector((s) => s.crm.interactions);
-  const pipelines = useAppSelector((s) => s.crm.pipelines);
-
-  const [now, setNow] = useState<number | null>(null);
-  const [dateFrom, setDateFrom] = useState<string>('');
-  const [dateTo, setDateTo] = useState<string>('');
-
-  useEffect(() => {
-    const id = requestAnimationFrame(() => {
-      const current = new Date();
-      setNow(current.getTime());
-      const monthStart = new Date(current.getFullYear(), current.getMonth(), 1);
-      setDateFrom(toLocalYmd(monthStart));
-      setDateTo(toLocalYmd(current));
-    });
-    return () => cancelAnimationFrame(id);
-  }, []);
+  const { employees } = useEmployeeOptions();
+  const { pipelines } = usePipelines();
 
   const canViewReports = hasAction(permissions, 'Reports', 'View');
   const canExportReports = hasAction(permissions, 'Reports', 'Export');
-  const grantedScope = getScope(permissions, 'Reports');
   const currencyCode = workspace.currencyCode || 'INR';
 
-  // Form / Controls: Report Filters & Export Controls
-  const [reportType, setReportType] = useState<ReportCategory>('Leads');
-  const [employeeId, setEmployeeId] = useState<string>('all');
-  const [leadSourceFilter, setLeadSourceFilter] = useState<string>('all');
-  const [leadStatusFilter, setLeadStatusFilter] = useState<string>('all');
-  const [dealStageId, setDealStageId] = useState<string>('all');
-  const [serviceProductFilter, setServiceProductFilter] =
-    useState<string>('all');
-  const [exportFormat, setExportFormat] = useState<'XLSX' | 'PDF'>('XLSX');
-  const [isFilterTransitioning, setIsFilterTransitioning] = useState(true);
+  const [activeTab, setActiveTab] = useState<ReportTabKey>('revenue');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [employeeId, setEmployeeId] = useState('');
 
   useEffect(() => {
-    const timer = setTimeout(() => setIsFilterTransitioning(false), 180);
-    return () => clearTimeout(timer);
-  }, [
-    reportType,
-    dateFrom,
-    dateTo,
-    employeeId,
-    leadSourceFilter,
-    leadStatusFilter,
-    dealStageId,
-    serviceProductFilter,
-  ]);
+    const id = requestAnimationFrame(() => {
+      const defaults = getDefaultDateRange();
+      setDateFrom((prev) => prev || defaults.dateFrom);
+      setDateTo((prev) => prev || defaults.dateTo);
+    });
+    return () => cancelAnimationFrame(id);
+  }, []);
+  const [leadSource, setLeadSource] = useState('');
+  const [leadStatus, setLeadStatus] = useState('');
+  const [dealStageId, setDealStageId] = useState('');
+  const [service, setService] = useState('');
 
-  const triggerFilterTransition = () => {
-    setIsFilterTransitioning(true);
-  };
-
-  const dateValidationError =
-    Boolean(dateFrom && dateTo && dateFrom > dateTo)
-      ? 'Date From must not exceed Date To.'
-      : null;
-
-  const directReportIds = useMemo(
-    () => getDirectReportIds(currentUser.id, reportingHierarchy, employees),
-    [currentUser.id, reportingHierarchy, employees]
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [isForbidden, setIsForbidden] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<ExportFormat | null>(
+    null
   );
+  const [reloadTick, setReloadTick] = useState(0);
 
-  const subordinateIds = useMemo(
-    () => getSubordinateIds(currentUser.id, reportingHierarchy, employees),
-    [currentUser.id, reportingHierarchy, employees]
+  // Per-tab API responses
+  const [salesSummary, setSalesSummary] = useState<SalesReportSummary | null>(
+    null
   );
+  const [funnelSummary, setFunnelSummary] =
+    useState<LeadConversionSummary | null>(null);
+  const [funnelRows, setFunnelRows] = useState<LeadConversionRow[]>([]);
+  const [leadsTotal, setLeadsTotal] = useState<number | null>(null);
+  const [empSummary, setEmpSummary] =
+    useState<EmployeePerformanceSummary | null>(null);
+  const [empRows, setEmpRows] = useState<EmployeePerformanceRow[]>([]);
+  const [followUpsSummary, setFollowUpsSummary] =
+    useState<FollowUpsSummary | null>(null);
 
-  const accessibleEmployees = useMemo(
+  const stageOptions = useMemo(
     () =>
-      getScopeVisibleEmployees(
-        employees,
-        grantedScope,
-        currentUser.id,
-        directReportIds,
-        subordinateIds
-      ),
-    [employees, grantedScope, currentUser.id, directReportIds, subordinateIds]
-  );
-
-  const effectiveEmployeeId = useMemo(() => {
-    if (employeeId === 'all') return 'all';
-    return accessibleEmployees.some((e) => e.id === employeeId)
-      ? employeeId
-      : 'all';
-  }, [employeeId, accessibleEmployees]);
-
-  const activeStages = useMemo(() => {
-    return pipelines
-      .filter((p) => !p.isArchived)
-      .flatMap((p) =>
-        p.stages
-          .filter((s) => !s.isArchived)
-          .sort((a, b) => a.stageOrder - b.stageOrder)
-          .map((s) => ({
+      pipelines
+        .filter((p) => p.isActive)
+        .flatMap((p) =>
+          p.stages.map((s) => ({
             id: s.id,
-            label: `${p.pipelineName} · ${s.stageName}`,
-            stageName: s.stageName,
+            label: `${p.pipelineName} — ${s.stageName}`,
           }))
-      );
-  }, [pipelines]);
-
-  const leadSourceOptions = useMemo(() => {
-    const set = new Set<string>(workspace.leadSources ?? []);
-    leads.forEach((l) => {
-      if (l.leadSource) set.add(l.leadSource);
-    });
-    return Array.from(set).sort();
-  }, [workspace.leadSources, leads]);
-
-  const serviceProductOptions = useMemo(() => {
-    const set = new Set<string>();
-    leads.forEach((l) => {
-      if (l.serviceInterested) set.add(l.serviceInterested);
-    });
-    deals.forEach((d) => {
-      if (d.serviceProduct) set.add(d.serviceProduct);
-    });
-    return Array.from(set).sort();
-  }, [leads, deals]);
-
-  const employeeNameById = useMemo(() => {
-    const map = new Map<string, string>();
-    employees.forEach((e) => map.set(e.id, e.fullName));
-    return map;
-  }, [employees]);
-
-  const companyNameById = useMemo(() => {
-    const map = new Map<string, string>();
-    companies.forEach((c) => map.set(c.id, c.companyName));
-    return map;
-  }, [companies]);
-
-  const stageNameById = useMemo(() => {
-    const map = new Map<string, string>();
-    pipelines.forEach((p) =>
-      p.stages.forEach((s) => map.set(s.id, s.stageName))
-    );
-    return map;
-  }, [pipelines]);
-
-  const pipelineNameById = useMemo(() => {
-    const map = new Map<string, string>();
-    pipelines.forEach((p) => map.set(p.id, p.pipelineName));
-    return map;
-  }, [pipelines]);
-
-  const activeCustomRange = useMemo(
-    () =>
-      dateValidationError
-        ? undefined
-        : { startDate: dateFrom, endDate: dateTo },
-    [dateValidationError, dateFrom, dateTo]
+        ),
+    [pipelines]
   );
 
-  // Scoped & Filtered Collections
-  const filteredLeads = useMemo(() => {
-    if (dateValidationError) return [];
-    return leads.filter((lead) => {
-      if (lead.isArchived) return false;
-      if (
-        !canAccessRecord({
-          permissions,
-          currentUserId: currentUser.id,
-          module: 'Reports',
-          ownerId: lead.createdBy,
-          assignedToId: lead.assignedEmployeeId,
-          reportingHierarchy,
-          employees,
-        })
-      ) {
-        return false;
-      }
-      if (
-        !matchesReportDateRange(
-          lead.createdAt,
-          dateFrom || dateTo ? 'custom' : 'all',
-          now,
-          activeCustomRange
-        )
-      ) {
-        return false;
-      }
-      if (
-        effectiveEmployeeId !== 'all' &&
-        lead.assignedEmployeeId !== effectiveEmployeeId &&
-        lead.createdBy !== effectiveEmployeeId
-      ) {
-        return false;
-      }
-      if (
-        leadSourceFilter !== 'all' &&
-        lead.leadSource !== leadSourceFilter
-      ) {
-        return false;
-      }
-      if (
-        leadStatusFilter !== 'all' &&
-        lead.leadStatus !== leadStatusFilter
-      ) {
-        return false;
-      }
-      if (
-        serviceProductFilter !== 'all' &&
-        lead.serviceInterested !== serviceProductFilter
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [
-    dateValidationError,
-    leads,
-    permissions,
-    currentUser.id,
-    reportingHierarchy,
-    employees,
-    dateFrom,
-    dateTo,
-    now,
-    activeCustomRange,
-    effectiveEmployeeId,
-    leadSourceFilter,
-    leadStatusFilter,
-    serviceProductFilter,
-  ]);
-
-  const filteredCustomers = useMemo(() => {
-    if (dateValidationError) return [];
-    return companies.filter((company) => {
-      if (company.isArchived) return false;
-      if (
-        !canAccessRecord({
-          permissions,
-          currentUserId: currentUser.id,
-          module: 'Reports',
-          ownerId: company.createdBy,
-          assignedToId: company.assignedEmployeeId,
-          reportingHierarchy,
-          employees,
-        })
-      ) {
-        return false;
-      }
-      if (
-        !matchesReportDateRange(
-          company.createdAt,
-          dateFrom || dateTo ? 'custom' : 'all',
-          now,
-          activeCustomRange
-        )
-      ) {
-        return false;
-      }
-      if (
-        effectiveEmployeeId !== 'all' &&
-        company.assignedEmployeeId !== effectiveEmployeeId &&
-        company.createdBy !== effectiveEmployeeId
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [
-    dateValidationError,
-    companies,
-    permissions,
-    currentUser.id,
-    reportingHierarchy,
-    employees,
-    dateFrom,
-    dateTo,
-    now,
-    activeCustomRange,
-    effectiveEmployeeId,
-  ]);
-
-  const filteredSales = useMemo(() => {
-    if (dateValidationError) return [];
-    return deals.filter((deal) => {
-      if (deal.isArchived) return false;
-      if (
-        !canAccessRecord({
-          permissions,
-          currentUserId: currentUser.id,
-          module: 'Reports',
-          ownerId: deal.assignedEmployeeId,
-          assignedToId: deal.assignedEmployeeId,
-          reportingHierarchy,
-          employees,
-        })
-      ) {
-        return false;
-      }
-      if (
-        !matchesReportDateRange(
-          deal.createdAt,
-          dateFrom || dateTo ? 'custom' : 'all',
-          now,
-          activeCustomRange
-        )
-      ) {
-        return false;
-      }
-      if (
-        effectiveEmployeeId !== 'all' &&
-        deal.assignedEmployeeId !== effectiveEmployeeId
-      ) {
-        return false;
-      }
-      if (dealStageId !== 'all' && deal.dealStageId !== dealStageId) {
-        return false;
-      }
-      if (
-        serviceProductFilter !== 'all' &&
-        deal.serviceProduct !== serviceProductFilter
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [
-    dateValidationError,
-    deals,
-    permissions,
-    currentUser.id,
-    reportingHierarchy,
-    employees,
-    dateFrom,
-    dateTo,
-    now,
-    activeCustomRange,
-    effectiveEmployeeId,
-    dealStageId,
-    serviceProductFilter,
-  ]);
-
-  const filteredFollowUps = useMemo(() => {
-    if (dateValidationError) return [];
-    return tasks.filter((task) => {
-      if (task.isArchived) return false;
-      if (
-        !canAccessRecord({
-          permissions,
-          currentUserId: currentUser.id,
-          module: 'Reports',
-          ownerId: task.assignedEmployeeId,
-          assignedToId: task.assignedEmployeeId,
-          reportingHierarchy,
-          employees,
-        })
-      ) {
-        return false;
-      }
-      if (
-        !matchesReportDateRange(
-          task.dueAt,
-          dateFrom || dateTo ? 'custom' : 'all',
-          now,
-          activeCustomRange
-        )
-      ) {
-        return false;
-      }
-      if (
-        effectiveEmployeeId !== 'all' &&
-        task.assignedEmployeeId !== effectiveEmployeeId
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [
-    dateValidationError,
-    tasks,
-    permissions,
-    currentUser.id,
-    reportingHierarchy,
-    employees,
-    dateFrom,
-    dateTo,
-    now,
-    activeCustomRange,
-    effectiveEmployeeId,
-  ]);
-
-  const employeeLeaderboard = useMemo(() => {
-    const targetEmployees =
-      effectiveEmployeeId === 'all'
-        ? accessibleEmployees
-        : accessibleEmployees.filter((e) => e.id === effectiveEmployeeId);
-    return buildEmployeeLeaderboard(
-      targetEmployees,
-      filteredLeads,
-      filteredSales,
-      filteredFollowUps,
-      interactions,
-      now
-    );
-  }, [
-    accessibleEmployees,
-    effectiveEmployeeId,
-    filteredLeads,
-    filteredSales,
-    filteredFollowUps,
-    interactions,
-    now,
-  ]);
-
-  const leadConversionRows = useMemo(
-    () => buildLeadSourceData(filteredLeads, filteredSales),
-    [filteredLeads, filteredSales]
+  const sharedFilters = useMemo(
+    () => ({
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
+      employeeId: employeeId || undefined,
+      leadSource: leadSource || undefined,
+      leadStatus: leadStatus || undefined,
+      dealStageId: dealStageId || undefined,
+      service: service.trim() || undefined,
+    }),
+    [dateFrom, dateTo, employeeId, leadSource, leadStatus, dealStageId, service]
   );
 
-  // Build unified Report Results (headers + rows) for Display & Export
-  const reportTable = useMemo((): {
-    title: string;
-    headers: string[];
-    rows: Array<Array<string | number>>;
-  } => {
-    switch (reportType) {
-      case 'Leads':
-        return {
-          title: 'Leads Report',
-          headers: [
-            'Lead Name',
-            'Company',
-            'Source',
-            'Status',
-            'Service Interested',
-            'Assigned To',
-            'Created Date',
-          ],
-          rows: filteredLeads.map((l) => [
-            l.fullName,
-            l.companyName ?? '—',
-            l.leadSource,
-            l.leadStatus,
-            l.serviceInterested,
-            l.assignedEmployeeId
-              ? employeeNameById.get(l.assignedEmployeeId) ?? 'Unassigned'
-              : 'Unassigned',
-            formatDate(l.createdAt, workspace.timeZone),
-          ]),
-        };
+  useEffect(() => {
+    if (!canViewReports) return;
+    let active = true;
 
-      case 'Customers':
-        return {
-          title: 'Customers Report',
-          headers: [
-            'Company Name',
-            'Industry',
-            'Location',
-            'Primary Contact',
-            'Total Deals',
-            'Won Revenue',
-            'Assigned To',
-            'Created Date',
-          ],
-          rows: filteredCustomers.map((c) => {
-            const primaryContact = contacts.find(
-              (ct) => ct.companyId === c.id && !ct.isArchived
-            );
-            const companyDeals = filteredSales.filter(
-              (d) => d.companyId === c.id
-            );
-            const wonRev = companyDeals
-              .filter((d) => d.closureStatus === 'Won')
-              .reduce((sum, d) => sum + d.dealValue, 0);
-            return [
-              c.companyName,
-              c.industry ?? '—',
-              c.location ?? '—',
-              primaryContact?.fullName ?? '—',
-              companyDeals.length,
-              formatCurrency(wonRev, currencyCode),
-              c.assignedEmployeeId
-                ? employeeNameById.get(c.assignedEmployeeId) ?? 'Unassigned'
-                : 'Unassigned',
-              formatDate(c.createdAt, workspace.timeZone),
-            ];
-          }),
-        };
+    const handleErr = (err: unknown) => {
+      if (!active) return;
+      if (err instanceof ApiError && err.status === 403) {
+        setIsForbidden(true);
+      } else if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError('Failed to load report data.');
+      }
+    };
 
-      case 'Sales':
-        return {
-          title: 'Sales Report',
-          headers: [
-            'Deal Name',
-            'Company',
-            'Pipeline',
-            'Deal Stage',
-            'Service / Product',
-            'Deal Value',
-            'Status',
-            'Assigned To',
-            'Expected Close',
-          ],
-          rows: filteredSales.map((d) => [
-            d.dealName,
-            companyNameById.get(d.companyId) ?? '—',
-            pipelineNameById.get(d.pipelineId) ?? '—',
-            stageNameById.get(d.dealStageId) ?? '—',
-            d.serviceProduct,
-            formatCurrency(d.dealValue, currencyCode),
-            d.closureStatus,
-            d.assignedEmployeeId
-              ? employeeNameById.get(d.assignedEmployeeId) ?? 'Unassigned'
-              : 'Unassigned',
-            formatDate(d.expectedClosingDate, workspace.timeZone),
-          ]),
-        };
-
-      case 'EmployeePerformance':
-        return {
-          title: 'Employee Performance Report',
-          headers: [
-            'Employee',
-            'Role',
-            'Leads Handled',
-            'Open Deals',
-            'Open Pipeline',
-            'Won Deals',
-            'Won Revenue',
-            'Lost Deals',
-            'Win Rate %',
-          ],
-          rows: employeeLeaderboard.map((row) => [
-            row.fullName,
-            row.designation || '—',
-            row.leadsHandled,
-            row.openDealsCount,
-            formatCurrency(row.openPipelineValue, currencyCode),
-            row.wonDealsCount,
-            formatCurrency(row.wonRevenue, currencyCode),
-            row.lostDealsCount,
-            `${row.winRatePct}%`,
-          ]),
-        };
-
-      case 'LeadConversion':
-        return {
-          title: 'Lead Conversion Report',
-          headers: [
-            'Lead Source',
-            'Total Leads',
-            'Qualified',
-            'Converted',
-            'Conversion Rate',
-            'Won Revenue',
-          ],
-          rows: leadConversionRows.map((row) => [
-            row.source,
-            row.totalLeads,
-            row.qualifiedCount,
-            row.convertedCount,
-            `${row.conversionPct}%`,
-            formatCurrency(row.wonRevenue, currencyCode),
-          ]),
-        };
-
-      case 'FollowUps':
-        return {
-          title: 'Follow-Ups & Tasks Report',
-          headers: [
-            'Subject',
-            'Type',
-            'Priority',
-            'Status',
-            'Due Date',
-            'Assigned To',
-          ],
-          rows: filteredFollowUps.map((t) => [
-            t.taskTitle,
-            t.taskType,
-            t.priority,
-            isTaskOverdue(t.dueAt, t.status, now) ? `${t.status} (Overdue)` : t.status,
-            formatDate(t.dueAt, workspace.timeZone),
-            employeeNameById.get(t.assignedEmployeeId) ?? 'Unassigned',
-          ]),
-        };
-    }
-  }, [
-    reportType,
-    filteredLeads,
-    filteredCustomers,
-    filteredSales,
-    employeeLeaderboard,
-    leadConversionRows,
-    filteredFollowUps,
-    contacts,
-    employeeNameById,
-    companyNameById,
-    pipelineNameById,
-    stageNameById,
-    workspace.timeZone,
-    currencyCode,
-    now,
-  ]);
-
-  const handleResetFilters = () => {
-    const current = now != null ? new Date(now) : new Date();
-    const monthStart = new Date(current.getFullYear(), current.getMonth(), 1);
-    setDateFrom(toLocalYmd(monthStart));
-    setDateTo(toLocalYmd(current));
-    setEmployeeId('all');
-    setLeadSourceFilter('all');
-    setLeadStatusFilter('all');
-    setDealStageId('all');
-    setServiceProductFilter('all');
-  };
-
-  const handleExport = () => {
-    if (!canExportReports || dateValidationError) return;
-
-    const stamp = dateTo || 'report';
-    const filename = `${reportType.toLowerCase()}-report-${stamp}`;
-    const subtitle = `${workspace.companyName} · Period: ${dateFrom || 'Start'} to ${dateTo || 'Today'} · Generated by ${currentUser.fullName}`;
-
-    if (exportFormat === 'XLSX') {
-      exportReportToXlsx(filename, reportTable.headers, reportTable.rows);
+    if (activeTab === 'revenue') {
+      reportsApi
+        .getReport<Record<string, unknown>, SalesReportSummary>('sales', {
+          ...sharedFilters,
+          limit: 50,
+        })
+        .then((res) => {
+          if (!active) return;
+          setSalesSummary(res.data.summary);
+          setError(null);
+          setIsForbidden(false);
+        })
+        .catch(handleErr)
+        .finally(() => {
+          if (active) setIsLoading(false);
+        });
+    } else if (activeTab === 'funnel') {
+      Promise.all([
+        reportsApi.getReport<LeadConversionRow, LeadConversionSummary>(
+          'lead-conversion',
+          { ...sharedFilters, limit: 100 }
+        ),
+        reportsApi.getReport<Record<string, unknown>, { totalLeads?: number }>(
+          'leads',
+          { ...sharedFilters, limit: 1 }
+        ),
+      ])
+        .then(([convRes, leadsRes]) => {
+          if (!active) return;
+          setFunnelSummary(convRes.data.summary);
+          setFunnelRows(convRes.data.rows);
+          setLeadsTotal(
+            typeof leadsRes.data.summary.totalLeads === 'number'
+              ? leadsRes.data.summary.totalLeads
+              : leadsRes.meta.total
+          );
+          setError(null);
+          setIsForbidden(false);
+        })
+        .catch(handleErr)
+        .finally(() => {
+          if (active) setIsLoading(false);
+        });
+    } else if (activeTab === 'employees') {
+      reportsApi
+        .getReport<EmployeePerformanceRow, EmployeePerformanceSummary>(
+          'employee-performance',
+          { ...sharedFilters, limit: 100 }
+        )
+        .then((res) => {
+          if (!active) return;
+          setEmpSummary(res.data.summary);
+          setEmpRows(res.data.rows);
+          setError(null);
+          setIsForbidden(false);
+        })
+        .catch(handleErr)
+        .finally(() => {
+          if (active) setIsLoading(false);
+        });
     } else {
-      exportReportToPdf(
-        reportTable.title,
-        subtitle,
-        reportTable.headers,
-        reportTable.rows
-      );
+      Promise.all([
+        reportsApi.getReport<Record<string, unknown>, SalesReportSummary>(
+          'sales',
+          { ...sharedFilters, limit: 1 }
+        ),
+        reportsApi.getReport<Record<string, unknown>, FollowUpsSummary>(
+          'follow-ups',
+          { ...sharedFilters, limit: 1 }
+        ),
+      ])
+        .then(([salesRes, followRes]) => {
+          if (!active) return;
+          setSalesSummary(salesRes.data.summary);
+          setFollowUpsSummary(followRes.data.summary);
+          setError(null);
+          setIsForbidden(false);
+        })
+        .catch(handleErr)
+        .finally(() => {
+          if (active) setIsLoading(false);
+        });
     }
 
-    dispatch(
-      appendAuditLog({
-        id: `audit_rep_${Date.now()}`,
-        actorId: currentUser.id,
-        action: `Reports.Export (${exportFormat})`,
-        targetCollection: 'reports',
-        targetId: reportType,
-        newValue: `Exported ${reportType} as ${exportFormat} (${reportTable.rows.length} rows)`,
-        createdAt: new Date().toISOString(),
-      })
-    );
+    return () => {
+      active = false;
+    };
+  }, [canViewReports, activeTab, sharedFilters, reloadTick]);
 
-    toast({
-      title: `Exported ${reportTable.title}`,
-      description: `${reportTable.rows.length} rows exported as ${exportFormat}.`,
-      variant: 'success',
-    });
+  const reload = useCallback(() => {
+    setIsLoading(true);
+    setError(null);
+    setReloadTick((t) => t + 1);
+  }, []);
+
+  const handleReset = () => {
+    const defaults = getDefaultDateRange();
+    setDateFrom(defaults.dateFrom);
+    setDateTo(defaults.dateTo);
+    setEmployeeId('');
+    setLeadSource('');
+    setLeadStatus('');
+    setDealStageId('');
+    setService('');
+    setIsLoading(true);
+    setError(null);
   };
 
-  const showLeadFilters =
-    reportType === 'Leads' || reportType === 'LeadConversion';
-  const showDealStageFilter = reportType === 'Sales';
-  const showServiceProductFilter =
-    reportType === 'Leads' ||
-    reportType === 'LeadConversion' ||
-    reportType === 'Sales';
-
-  const handleReportTypeChange = (nextType: ReportCategory) => {
-    triggerFilterTransition();
-    setReportType(nextType);
-    setLeadSourceFilter('all');
-    setLeadStatusFilter('all');
-    setDealStageId('all');
-    setServiceProductFilter('all');
+  const handleExport = async (format: ExportFormat) => {
+    const tabMeta = TABS.find((t) => t.key === activeTab) ?? TABS[0];
+    setExportingFormat(format);
+    setError(null);
+    try {
+      const { blob, filename } = await reportsApi.exportReport(
+        tabMeta.exportType,
+        format,
+        sharedFilters
+      );
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast({
+        variant: 'success',
+        title: 'Export downloaded',
+        description: filename,
+      });
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : 'Failed to export report.';
+      setError(message);
+      toast({
+        variant: 'error',
+        title: 'Export failed',
+        description: message,
+      });
+    } finally {
+      setExportingFormat(null);
+    }
   };
 
-  if (!canViewReports) {
+  const employeeColumns: TableColumn<EmployeePerformanceRow>[] = useMemo(
+    () => [
+      {
+        key: 'name',
+        header: 'Employee',
+        render: (row) => (
+          <div>
+            <p className="font-semibold text-[var(--text-primary)]">
+              {row.fullName}
+            </p>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              {[row.designation, row.department].filter(Boolean).join(' · ') ||
+                '—'}
+            </p>
+          </div>
+        ),
+      },
+      {
+        key: 'leads',
+        header: 'Leads',
+        align: 'right',
+        render: (row) => <span className="tabular-nums">{row.leadsHandled}</span>,
+      },
+      {
+        key: 'openDeals',
+        header: 'Open Pipeline',
+        align: 'right',
+        render: (row) => (
+          <span className="tabular-nums">
+            {row.openDealsCount} (
+            {formatCurrency(row.openPipelineValue, currencyCode)})
+          </span>
+        ),
+      },
+      {
+        key: 'won',
+        header: 'Won Revenue',
+        align: 'right',
+        render: (row) => (
+          <span className="font-semibold tabular-nums text-[var(--status-won)]">
+            {formatCurrency(row.wonRevenue, currencyCode)} ({row.wonDealsCount})
+          </span>
+        ),
+      },
+      {
+        key: 'winRate',
+        header: 'Win Rate',
+        align: 'right',
+        render: (row) => <span className="tabular-nums">{row.winRatePct}%</span>,
+      },
+      {
+        key: 'tasks',
+        header: 'Tasks (Done / Overdue)',
+        align: 'right',
+        render: (row) => (
+          <span className="tabular-nums">
+            {row.tasksCompleted} /{' '}
+            <span className="text-[var(--status-lost)]">
+              {row.tasksOverdue}
+            </span>
+          </span>
+        ),
+      },
+      {
+        key: 'interactions',
+        header: 'Interactions',
+        align: 'right',
+        render: (row) => (
+          <span className="tabular-nums">{row.interactionsLogged}</span>
+        ),
+      },
+    ],
+    [currencyCode]
+  );
+
+  const funnelColumns: TableColumn<LeadConversionRow>[] = useMemo(
+    () => [
+      {
+        key: 'source',
+        header: 'Lead Source',
+        render: (row) => (
+          <span className="font-medium text-[var(--text-primary)]">
+            {row.source}
+          </span>
+        ),
+      },
+      {
+        key: 'total',
+        header: 'Total Leads',
+        align: 'right',
+        render: (row) => <span className="tabular-nums">{row.totalLeads}</span>,
+      },
+      {
+        key: 'qualified',
+        header: 'Qualified',
+        align: 'right',
+        render: (row) => (
+          <span className="tabular-nums">{row.qualifiedCount}</span>
+        ),
+      },
+      {
+        key: 'converted',
+        header: 'Converted',
+        align: 'right',
+        render: (row) => (
+          <span className="tabular-nums">{row.convertedCount}</span>
+        ),
+      },
+      {
+        key: 'rate',
+        header: 'Conversion %',
+        align: 'right',
+        render: (row) => (
+          <span className="font-semibold tabular-nums">
+            {row.conversionPct}%
+          </span>
+        ),
+      },
+      {
+        key: 'wonRevenue',
+        header: 'Won Revenue',
+        align: 'right',
+        render: (row) => (
+          <span className="tabular-nums text-[var(--status-won)]">
+            {formatCurrency(row.wonRevenue, currencyCode)}
+          </span>
+        ),
+      },
+    ],
+    [currencyCode]
+  );
+
+  if (!canViewReports || isForbidden) {
     return (
-      <div className="mx-auto mt-12 max-w-lg rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
-        <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--surface-subtle)] text-[var(--status-lost)]">
-          <ShieldAlert className="h-5 w-5" />
+      <div className="mx-auto max-w-lg py-16 text-center">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--status-lost)]/10 text-[var(--status-lost)]">
+          <ShieldAlert className="h-6 w-6" />
         </div>
-        <h1 className="text-base font-semibold text-[var(--text-primary)]">Access Restricted</h1>
-        <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
-          You do not have <span className="font-semibold">Reports: View</span>{' '}
-          permission in {workspace.companyName}. Contact your Workspace Owner to
-          request access.
+        <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+          Access Restricted
+        </h2>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          You do not have permission to view Reports.
         </p>
       </div>
     );
@@ -761,294 +483,578 @@ export default function ReportsPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Reports"
-        subtitle="Generate live, permission-scoped reports across CRM categories."
-        actionLabel={canExportReports ? `Export ${exportFormat}` : undefined}
-        actionIcon={canExportReports ? <Download className="h-3.5 w-3.5" /> : undefined}
-        onAction={canExportReports ? handleExport : undefined}
+        title="Reports & Analytics"
+        subtitle={`Live reporting aggregations (${workspace.currencyCode}, ${workspace.timeZone}).`}
         secondarySlot={
-          canExportReports ? (
-            <Select
-              aria-label="Export Format"
-              value={exportFormat}
-              onChange={(e) =>
-                setExportFormat(e.target.value as 'XLSX' | 'PDF')
-              }
-              wrapperClassName="w-24"
+          <div className="flex flex-wrap items-center gap-2">
+            {canExportReports &&
+              (['csv', 'xlsx', 'pdf'] as ExportFormat[]).map((fmt) => (
+                <Button
+                  key={fmt}
+                  variant="secondary"
+                  size="sm"
+                  disabled={exportingFormat !== null}
+                  onClick={() => void handleExport(fmt)}
+                  icon={<Download className="h-3.5 w-3.5" />}
+                >
+                  {exportingFormat === fmt
+                    ? `Exporting...`
+                    : `Export ${fmt.toUpperCase()}`}
+                </Button>
+              ))}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleReset}
+              icon={<RotateCcw className="h-3.5 w-3.5" />}
             >
-              <option value="XLSX">XLSX</option>
-              <option value="PDF">PDF</option>
-            </Select>
-          ) : null
+              Reset
+            </Button>
+          </div>
         }
+        actionLabel="Refresh"
+        actionIcon={<RefreshCw className="h-3.5 w-3.5" />}
+        onAction={reload}
       />
 
-      {/* Compact Single Filter Bar */}
-      <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3.5">
-        <div className="flex flex-wrap items-end gap-2.5">
-          <div className="min-w-[160px] flex-1">
-            <Select
-              label="Report Type"
-              aria-label="Report Type"
-              value={reportType}
-              onChange={(e) =>
-                handleReportTypeChange(e.target.value as ReportCategory)
-              }
-            >
-              {REPORT_CATEGORY_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </Select>
-          </div>
-
-          <div className="w-[140px]">
-            <Input
-              label="From"
-              type="date"
-              aria-label="Date From"
-              value={dateFrom}
-              max={dateTo || undefined}
-              onChange={(e) => {
-                triggerFilterTransition();
-                setDateFrom(e.target.value);
-              }}
-            />
-          </div>
-
-          <div className="w-[140px]">
-            <Input
-              label="To"
-              type="date"
-              aria-label="Date To"
-              value={dateTo}
-              min={dateFrom || undefined}
-              onChange={(e) => {
-                triggerFilterTransition();
-                setDateTo(e.target.value);
-              }}
-            />
-          </div>
-
-          <div className="min-w-[160px] flex-1">
-            <Select
-              label="Employee"
-              aria-label="Employee"
-              value={effectiveEmployeeId}
-              onChange={(e) => {
-                triggerFilterTransition();
-                setEmployeeId(e.target.value);
-              }}
-            >
-              <option value="all">
-                All Permitted ({accessibleEmployees.length})
-              </option>
-              {accessibleEmployees.map((emp) => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.fullName}
-                </option>
-              ))}
-            </Select>
-          </div>
-
-          {showLeadFilters && (
-            <>
-              <div className="min-w-[140px] flex-1">
-                <Select
-                  label="Lead Source"
-                  aria-label="Lead Source"
-                  value={leadSourceFilter}
-                  onChange={(e) => {
-                    triggerFilterTransition();
-                    setLeadSourceFilter(e.target.value);
-                  }}
-                >
-                  <option value="all">All Sources</option>
-                  {leadSourceOptions.map((src) => (
-                    <option key={src} value={src}>
-                      {src}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div className="min-w-[140px] flex-1">
-                <Select
-                  label="Lead Status"
-                  aria-label="Lead Status"
-                  value={leadStatusFilter}
-                  onChange={(e) => {
-                    triggerFilterTransition();
-                    setLeadStatusFilter(e.target.value);
-                  }}
-                >
-                  <option value="all">All Statuses</option>
-                  {LEAD_STATUSES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            </>
-          )}
-
-          {showDealStageFilter && (
-            <div className="min-w-[160px] flex-1">
-              <Select
-                label="Deal Stage"
-                aria-label="Deal Stage"
-                value={dealStageId}
-                onChange={(e) => {
-                  triggerFilterTransition();
-                  setDealStageId(e.target.value);
-                }}
-              >
-                <option value="all">All Active Stages</option>
-                {activeStages.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {st.label}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          )}
-
-          {showServiceProductFilter && (
-            <div className="min-w-[150px] flex-1">
-              <Select
-                label="Service / Product"
-                aria-label="Service / Product"
-                value={serviceProductFilter}
-                onChange={(e) => {
-                  triggerFilterTransition();
-                  setServiceProductFilter(e.target.value);
-                }}
-              >
-                <option value="all">All Services</option>
-                {serviceProductOptions.map((sp) => (
-                  <option key={sp} value={sp}>
-                    {sp}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          )}
-
-          <Button
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-1.5 border-b border-[var(--border)] pb-2">
+        {TABS.map((tab) => (
+          <button
+            key={tab.key}
             type="button"
-            variant="ghost"
-            size="md"
-            icon={<RotateCcw className="h-3.5 w-3.5" />}
             onClick={() => {
-              triggerFilterTransition();
-              handleResetFilters();
+              setActiveTab(tab.key);
+              setIsLoading(true);
+              setError(null);
             }}
+            className={`rounded-[var(--radius-sm)] px-3.5 py-2 text-[13px] font-medium transition-colors cursor-pointer ${
+              activeTab === tab.key
+                ? 'bg-[var(--accent-subtle)] text-[var(--accent)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]'
+            }`}
           >
-            Reset
-          </Button>
-        </div>
-
-        {dateValidationError && (
-          <div className="mt-3 flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-3 py-2 text-xs font-medium text-[var(--status-lost)]">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            <span>{dateValidationError}</span>
-          </div>
-        )}
+            {tab.label}
+          </button>
+        ))}
       </div>
 
-      {/* Charts & Table with brief skeleton on mount / filter switch */}
-      {isFilterTransitioning ? (
-        <div className="space-y-5">
-          <ChartSkeleton heightClassName="h-64" />
-          <TableSkeleton rows={6} columns={5} />
+      {/* Filters */}
+      <div className="grid grid-cols-1 gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+        <div className="space-y-1">
+          <label
+            htmlFor="rep-from"
+            className="block text-[11px] font-medium text-[var(--text-muted)]"
+          >
+            From
+          </label>
+          <input
+            id="rep-from"
+            type="date"
+            value={dateFrom}
+            onChange={(e) => {
+              setDateFrom(e.target.value);
+              setIsLoading(true);
+            }}
+            className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px]"
+          />
+        </div>
+
+        <div className="space-y-1">
+          <label
+            htmlFor="rep-to"
+            className="block text-[11px] font-medium text-[var(--text-muted)]"
+          >
+            To
+          </label>
+          <input
+            id="rep-to"
+            type="date"
+            value={dateTo}
+            onChange={(e) => {
+              setDateTo(e.target.value);
+              setIsLoading(true);
+            }}
+            className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px]"
+          />
+        </div>
+
+        <div className="space-y-1">
+          <label
+            htmlFor="rep-emp"
+            className="block text-[11px] font-medium text-[var(--text-muted)]"
+          >
+            Employee
+          </label>
+          <select
+            id="rep-emp"
+            value={employeeId}
+            onChange={(e) => {
+              setEmployeeId(e.target.value);
+              setIsLoading(true);
+            }}
+            className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px]"
+          >
+            <option value="">All Employees</option>
+            {employees.map((e) => (
+              <option key={e.id} value={e.id}>
+                {e.fullName}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-1">
+          <label
+            htmlFor="rep-source"
+            className="block text-[11px] font-medium text-[var(--text-muted)]"
+          >
+            Lead Source
+          </label>
+          <select
+            id="rep-source"
+            value={leadSource}
+            onChange={(e) => {
+              setLeadSource(e.target.value);
+              setIsLoading(true);
+            }}
+            className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px]"
+          >
+            <option value="">All Sources</option>
+            {workspace.leadSources.map((src) => (
+              <option key={src} value={src}>
+                {src}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-1">
+          <label
+            htmlFor="rep-status"
+            className="block text-[11px] font-medium text-[var(--text-muted)]"
+          >
+            Lead Status
+          </label>
+          <select
+            id="rep-status"
+            value={leadStatus}
+            onChange={(e) => {
+              setLeadStatus(e.target.value);
+              setIsLoading(true);
+            }}
+            className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px]"
+          >
+            <option value="">All Statuses</option>
+            {LEAD_STATUSES.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-1">
+          <label
+            htmlFor="rep-stage"
+            className="block text-[11px] font-medium text-[var(--text-muted)]"
+          >
+            Deal Stage
+          </label>
+          <select
+            id="rep-stage"
+            value={dealStageId}
+            onChange={(e) => {
+              setDealStageId(e.target.value);
+              setIsLoading(true);
+            }}
+            className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px]"
+          >
+            <option value="">All Stages</option>
+            {stageOptions.map((st) => (
+              <option key={st.id} value={st.id}>
+                {st.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-1">
+          <label
+            htmlFor="rep-service"
+            className="block text-[11px] font-medium text-[var(--text-muted)]"
+          >
+            Service
+          </label>
+          <Input
+            id="rep-service"
+            value={service}
+            onChange={(e) => {
+              setService(e.target.value);
+              setIsLoading(true);
+            }}
+            placeholder="Filter service..."
+          />
+        </div>
+      </div>
+
+      {error && (
+        <div className="flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-4 py-3 text-[13px] text-[var(--status-lost)]">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {isLoading ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[1, 2, 3, 4].map((n) => (
+              <div
+                key={n}
+                className="h-24 animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]"
+              />
+            ))}
+          </div>
+          <div className="h-72 animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]" />
         </div>
       ) : (
         <>
-          {!dateValidationError && (
-            <ReportChartSection
-              reportType={reportType}
-              currencyCode={currencyCode}
-              leads={filteredLeads}
-              customers={filteredCustomers}
-              deals={filteredSales}
-              pipelines={pipelines}
-              followUps={filteredFollowUps}
-              employeeLeaderboard={employeeLeaderboard}
-              leadConversionRows={leadConversionRows}
-            />
+          {/* TAB 1: REVENUE & PIPELINE */}
+          {activeTab === 'revenue' && salesSummary && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                    Total Deals
+                  </p>
+                  <p className="mt-1.5 text-[24px] font-semibold tabular-nums">
+                    {salesSummary.totalDeals}
+                  </p>
+                </div>
+                <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                    Open Pipeline
+                  </p>
+                  <p className="mt-1.5 text-[22px] font-semibold tabular-nums">
+                    {formatCurrency(
+                      salesSummary.openPipelineValue,
+                      currencyCode
+                    )}
+                  </p>
+                </div>
+                <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                    Weighted Forecast
+                  </p>
+                  <p className="mt-1.5 text-[22px] font-semibold tabular-nums">
+                    {formatCurrency(salesSummary.weightedForecast, currencyCode)}
+                  </p>
+                </div>
+                <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                    Won Revenue
+                  </p>
+                  <p className="mt-1.5 text-[22px] font-semibold tabular-nums text-[var(--status-won)]">
+                    {formatCurrency(salesSummary.wonRevenue, currencyCode)}
+                  </p>
+                </div>
+                <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                    Win Rate
+                  </p>
+                  <p className="mt-1.5 text-[24px] font-semibold tabular-nums">
+                    {salesSummary.winRatePct}%
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+                  <h2 className="mb-3 text-sm font-semibold">
+                    Stage Breakdown (Total vs Weighted)
+                  </h2>
+                  {!isClient ? (
+                    <div className="h-[260px] animate-pulse rounded bg-[var(--surface-subtle)]" />
+                  ) : salesSummary.stageBreakdown.length === 0 ? (
+                    <EmptyState
+                      title="No stage data"
+                      description="No deals match the current filters."
+                    />
+                  ) : (
+                    <div className="h-[260px] w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={salesSummary.stageBreakdown}>
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            stroke="var(--border)"
+                          />
+                          <XAxis
+                            dataKey="stageName"
+                            tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                          />
+                          <YAxis
+                            tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                          />
+                          <Tooltip
+                            contentStyle={TOOLTIP_STYLE}
+                            formatter={(val) =>
+                              formatCurrency(Number(val ?? 0), currencyCode)
+                            }
+                          />
+                          <Legend wrapperStyle={{ fontSize: '12px' }} />
+                          <Bar
+                            dataKey="totalValue"
+                            name="Total Value"
+                            fill="var(--chart-1)"
+                            radius={[4, 4, 0, 0]}
+                          />
+                          <Bar
+                            dataKey="weightedValue"
+                            name="Weighted Forecast"
+                            fill="var(--chart-2)"
+                            radius={[4, 4, 0, 0]}
+                          />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+                  <h2 className="mb-3 text-sm font-semibold">Revenue Trend</h2>
+                  {!isClient ? (
+                    <div className="h-[260px] animate-pulse rounded bg-[var(--surface-subtle)]" />
+                  ) : salesSummary.revenueTrend.length === 0 ? (
+                    <EmptyState
+                      title="No trend data"
+                      description="No deals match the selected date range."
+                    />
+                  ) : (
+                    <div className="h-[260px] w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={salesSummary.revenueTrend}>
+                          <CartesianGrid
+                            strokeDasharray="3 3"
+                            stroke="var(--border)"
+                          />
+                          <XAxis
+                            dataKey="month"
+                            tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                          />
+                          <YAxis
+                            tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                          />
+                          <Tooltip
+                            contentStyle={TOOLTIP_STYLE}
+                            formatter={(val) =>
+                              formatCurrency(Number(val ?? 0), currencyCode)
+                            }
+                          />
+                          <Legend wrapperStyle={{ fontSize: '12px' }} />
+                          <Area
+                            type="monotone"
+                            dataKey="openValue"
+                            name="Open Value"
+                            stroke="var(--chart-1)"
+                            fill="var(--chart-1)"
+                            fillOpacity={0.15}
+                          />
+                          <Area
+                            type="monotone"
+                            dataKey="wonValue"
+                            name="Won Revenue"
+                            stroke="var(--status-won)"
+                            fill="var(--status-won)"
+                            fillOpacity={0.15}
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
           )}
 
-          <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-5 py-3.5">
-              <div className="flex items-center gap-2">
-                <FileSpreadsheet className="h-4 w-4 text-[var(--accent)]" />
-                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                  {reportTable.title}
-                </h2>
-              </div>
-              <span className="rounded-full bg-[var(--surface-subtle)] px-2.5 py-0.5 text-xs font-medium tabular-nums text-[var(--text-secondary)]">
-                {reportTable.rows.length}{' '}
-                {reportTable.rows.length === 1 ? 'record' : 'records'}
-              </span>
-            </div>
-
-            <div className="overflow-x-auto">
-              {reportTable.rows.length === 0 ? (
-                <div className="p-6">
-                  <EmptyState
-                    title={
-                      dateValidationError
-                        ? 'Invalid date range'
-                        : 'No records match'
-                    }
-                    description={
-                      dateValidationError
-                        ? 'Fix the date range to view report results.'
-                        : 'No records match the selected report filters.'
-                    }
-                  />
+          {/* TAB 2: LEAD FUNNEL */}
+          {activeTab === 'funnel' && funnelSummary && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                    Total Leads
+                  </p>
+                  <p className="mt-1.5 text-[24px] font-semibold tabular-nums">
+                    {leadsTotal ?? funnelSummary.totalLeads}
+                  </p>
                 </div>
+                <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                    Converted Leads
+                  </p>
+                  <p className="mt-1.5 text-[24px] font-semibold tabular-nums text-[var(--status-won)]">
+                    {funnelSummary.convertedCount}
+                  </p>
+                </div>
+                <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                    Conversion Rate
+                  </p>
+                  <p className="mt-1.5 text-[24px] font-semibold tabular-nums">
+                    {funnelSummary.conversionPct}%
+                  </p>
+                </div>
+              </div>
+
+              {funnelRows.length === 0 ? (
+                <EmptyState
+                  title="No lead source data"
+                  description="No leads match the selected filters."
+                />
               ) : (
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-secondary)]">
-                    <tr>
-                      {reportTable.headers.map((header) => (
-                        <th
-                          key={header}
-                          className="whitespace-nowrap px-5 py-3 font-semibold"
-                        >
-                          {header}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
-                    {reportTable.rows.map((row, rowIdx) => (
-                      <tr
-                        key={rowIdx}
-                        className="transition-colors hover:bg-[var(--surface-subtle)]/60"
-                      >
-                        {row.map((cell, cellIdx) => (
-                          <td
-                            key={cellIdx}
-                            className={`whitespace-nowrap px-5 py-3 tabular-nums ${
-                              cellIdx === 0
-                                ? 'font-medium text-[var(--text-primary)]'
-                                : 'text-[var(--text-secondary)]'
-                            }`}
-                          >
-                            {cell}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <Table
+                  columns={funnelColumns}
+                  data={funnelRows}
+                  rowKey={(r) => r.source}
+                />
               )}
             </div>
-          </div>
+          )}
+
+          {/* TAB 3: EMPLOYEE PERFORMANCE */}
+          {activeTab === 'employees' && empSummary && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                    Employees
+                  </p>
+                  <p className="mt-1.5 text-[24px] font-semibold tabular-nums">
+                    {empSummary.totalEmployees}
+                  </p>
+                </div>
+                <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                    Total Open Pipeline
+                  </p>
+                  <p className="mt-1.5 text-[22px] font-semibold tabular-nums">
+                    {formatCurrency(
+                      empSummary.totalOpenPipelineValue,
+                      currencyCode
+                    )}
+                  </p>
+                </div>
+                <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
+                  <p className="text-[11px] font-medium text-[var(--text-muted)]">
+                    Total Won Revenue
+                  </p>
+                  <p className="mt-1.5 text-[22px] font-semibold tabular-nums text-[var(--status-won)]">
+                    {formatCurrency(empSummary.totalWonRevenue, currencyCode)}
+                  </p>
+                </div>
+              </div>
+
+              {empRows.length === 0 ? (
+                <EmptyState
+                  title="No employee data"
+                  description="No employees match the current scope and filters."
+                />
+              ) : (
+                <Table
+                  columns={employeeColumns}
+                  data={empRows}
+                  rowKey={(r) => r.employeeId}
+                />
+              )}
+            </div>
+          )}
+
+          {/* TAB 4: WIN/LOSS & HYGIENE */}
+          {activeTab === 'hygiene' && (
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+                <h2 className="mb-3 text-sm font-semibold">Lost Reasons</h2>
+                {!salesSummary || salesSummary.lostReasons.length === 0 ? (
+                  <EmptyState
+                    title="No lost deals"
+                    description="No lost deal reasons recorded in this range."
+                  />
+                ) : (
+                  <div className="divide-y divide-[var(--border)]">
+                    {salesSummary.lostReasons.map((item) => (
+                      <div
+                        key={item.reason}
+                        className="flex items-center justify-between py-2.5 text-[13px]"
+                      >
+                        <span className="font-medium text-[var(--text-primary)]">
+                          {item.reason}
+                        </span>
+                        <span className="tabular-nums text-[var(--text-secondary)]">
+                          {item.count} deals ·{' '}
+                          {formatCurrency(item.lostValue, currencyCode)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
+                <h2 className="mb-3 text-sm font-semibold">Task Health</h2>
+                {!followUpsSummary ? (
+                  <EmptyState
+                    title="No task data"
+                    description="Task health data unavailable."
+                  />
+                ) : (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-3 gap-3 text-center">
+                      <div className="rounded bg-[var(--surface-subtle)] p-3">
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          Total
+                        </p>
+                        <p className="text-[18px] font-semibold tabular-nums">
+                          {followUpsSummary.totalTasks}
+                        </p>
+                      </div>
+                      <div className="rounded bg-[var(--status-lost)]/10 p-3">
+                        <p className="text-[11px] text-[var(--status-lost)]">
+                          Overdue
+                        </p>
+                        <p className="text-[18px] font-semibold tabular-nums text-[var(--status-lost)]">
+                          {followUpsSummary.overdueCount}
+                        </p>
+                      </div>
+                      <div className="rounded bg-[var(--status-won)]/10 p-3">
+                        <p className="text-[11px] text-[var(--status-won)]">
+                          Completed
+                        </p>
+                        <p className="text-[18px] font-semibold tabular-nums text-[var(--status-won)]">
+                          {followUpsSummary.completedCount}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="divide-y divide-[var(--border)]">
+                      {followUpsSummary.taskHealth.map((row) => (
+                        <div
+                          key={row.status}
+                          className="flex items-center justify-between py-2 text-[13px]"
+                        >
+                          <span className="text-[var(--text-secondary)]">
+                            {row.status}
+                          </span>
+                          <span className="font-semibold tabular-nums">
+                            {row.count}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

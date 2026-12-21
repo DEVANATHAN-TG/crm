@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   ArrowDown,
   ArrowUp,
@@ -9,22 +10,24 @@ import {
   GitBranch,
   Lock,
   Plus,
+  RefreshCw,
   ShieldAlert,
+  Star,
 } from 'lucide-react';
-import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { useAppSelector } from '@/store/hooks';
 import {
   hasAction,
   hasAuthority,
   selectCurrentPermissions,
 } from '@/store/rbac';
+import { StageCategory } from '@/types/crm';
 import {
-  addPipeline,
-  addPipelineStage,
-  reorderPipelineStages,
-  toggleArchivePipelineStage,
-  updatePipelineStage,
-} from '@/store/slices/crmSlice';
-import { Pipeline, PipelineStage } from '@/types/crm';
+  PipelineApiDto,
+  PipelineStageApiDto,
+  pipelinesApi,
+} from '@/lib/api/pipelines';
+import { ApiError } from '@/lib/api/client';
+import { usePipelines } from '@/hooks/usePipelines';
 import { formatCurrency } from '@/lib/formatters';
 import {
   Button,
@@ -32,16 +35,16 @@ import {
   StatusDot,
   Table,
   TableColumn,
+  useToast,
 } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PipelineStageModal } from '@/components/pipelines/PipelineStageModal';
 
 export default function PipelinesConfigurationPage() {
-  const dispatch = useAppDispatch();
   const workspace = useAppSelector((s) => s.workspace.workspace);
   const permissions = useAppSelector(selectCurrentPermissions);
-  const pipelines = useAppSelector((s) => s.crm.pipelines);
-  const deals = useAppSelector((s) => s.crm.deals);
+  const { toast } = useToast();
+  const { pipelines, isLoading, error, isForbidden, reload } = usePipelines();
 
   const canViewPipelines = hasAction(permissions, 'Pipelines', 'View');
   const canConfigurePipelines =
@@ -51,29 +54,36 @@ export default function PipelinesConfigurationPage() {
 
   const [newPipelineName, setNewPipelineName] = useState('');
   const [creatingPipeline, setCreatingPipeline] = useState(false);
+  const [renamingPipeline, setRenamingPipeline] = useState<{
+    pipeline: PipelineApiDto;
+    name: string;
+  } | null>(null);
 
   const [stageModal, setStageModal] = useState<{
     pipelineId: string;
-    stage?: PipelineStage | null;
+    stage?: PipelineStageApiDto | null;
     nextOrder: number;
   } | null>(null);
-  const [warningMsg, setWarningMsg] = useState<string | null>(null);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [versionConflict, setVersionConflict] = useState(false);
+  const [isMutating, setIsMutating] = useState(false);
 
-  const stageDealMetrics = useMemo(() => {
-    const map = new Map<string, { count: number; openValue: number }>();
-    for (const deal of deals) {
-      if (deal.isArchived) continue;
-      const cur = map.get(deal.dealStageId) ?? { count: 0, openValue: 0 };
-      cur.count += 1;
-      if (deal.closureStatus === 'Open') {
-        cur.openValue += deal.dealValue;
+  const handleApiError = (err: unknown, fallback: string) => {
+    if (err instanceof ApiError) {
+      if (err.status === 409 && err.code === 'VERSION_CONFLICT') {
+        setVersionConflict(true);
+        setBannerError(
+          'This record was changed by someone else. Reload and try again.'
+        );
+      } else {
+        setBannerError(err.message);
       }
-      map.set(deal.dealStageId, cur);
+    } else {
+      setBannerError(fallback);
     }
-    return map;
-  }, [deals]);
+  };
 
-  if (!canViewPipelines) {
+  if (!canViewPipelines || isForbidden) {
     return (
       <div className="mx-auto mt-12 max-w-lg rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
         <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--status-lost)]/10 text-[var(--status-lost)]">
@@ -90,105 +100,165 @@ export default function PipelinesConfigurationPage() {
     );
   }
 
-  const handleCreatePipeline = (e: React.FormEvent) => {
+  const handleCreatePipeline = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canConfigurePipelines || !newPipelineName.trim()) return;
 
-    const pipeId = `pipe_${Date.now()}`;
-    const newPipe: Pipeline = {
-      id: pipeId,
-      workspaceId: workspace.id,
-      pipelineName: newPipelineName.trim(),
-      isDefault: false,
-      isArchived: false,
-      stages: [
-        {
-          id: `stg_${Date.now()}_1`,
-          workspaceId: workspace.id,
-          pipelineId: pipeId,
-          stageName: 'Qualification',
-          stageOrder: 1,
-          stageCategory: 'Open',
-          probability: 25,
-          isArchived: false,
-        },
-        {
-          id: `stg_${Date.now()}_2`,
-          workspaceId: workspace.id,
-          pipelineId: pipeId,
-          stageName: 'Closed Won',
-          stageOrder: 2,
-          stageCategory: 'Won',
-          probability: 100,
-          isArchived: false,
-        },
-        {
-          id: `stg_${Date.now()}_3`,
-          workspaceId: workspace.id,
-          pipelineId: pipeId,
-          stageName: 'Closed Lost',
-          stageOrder: 3,
-          stageCategory: 'Lost',
-          probability: 0,
-          isArchived: false,
-        },
-      ],
-    };
-
-    dispatch(addPipeline(newPipe));
-    setNewPipelineName('');
-    setCreatingPipeline(false);
-  };
-
-  const handleSaveStage = (saved: PipelineStage) => {
-    const pipe = pipelines.find((p) => p.id === saved.pipelineId);
-    const exists = pipe?.stages.some((s) => s.id === saved.id) ?? false;
-    if (exists) {
-      dispatch(updatePipelineStage({ pipelineId: saved.pipelineId, stage: saved }));
-    } else {
-      dispatch(addPipelineStage({ pipelineId: saved.pipelineId, stage: saved }));
+    setIsMutating(true);
+    setBannerError(null);
+    setVersionConflict(false);
+    try {
+      await pipelinesApi.createPipeline(newPipelineName.trim());
+      setNewPipelineName('');
+      setCreatingPipeline(false);
+      toast({ title: 'Pipeline created', variant: 'success' });
+      reload();
+    } catch (err) {
+      handleApiError(err, 'Failed to create pipeline.');
+    } finally {
+      setIsMutating(false);
     }
   };
 
-  const handleReorderStage = (
-    pipelineId: string,
+  const handleRenamePipeline = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renamingPipeline || !renamingPipeline.name.trim()) return;
+
+    setIsMutating(true);
+    setBannerError(null);
+    setVersionConflict(false);
+    try {
+      await pipelinesApi.updatePipeline(renamingPipeline.pipeline.id, {
+        pipelineName: renamingPipeline.name.trim(),
+        expectedVersion: renamingPipeline.pipeline.version,
+      });
+      setRenamingPipeline(null);
+      toast({ title: 'Pipeline renamed', variant: 'success' });
+      reload();
+    } catch (err) {
+      handleApiError(err, 'Failed to rename pipeline.');
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const handleSetDefault = async (pipeline: PipelineApiDto) => {
+    if (!canConfigurePipelines || pipeline.isDefault) return;
+
+    setIsMutating(true);
+    setBannerError(null);
+    setVersionConflict(false);
+    try {
+      await pipelinesApi.updatePipeline(pipeline.id, {
+        isDefault: true,
+        expectedVersion: pipeline.version,
+      });
+      toast({
+        title: `"${pipeline.pipelineName}" set as default`,
+        variant: 'success',
+      });
+      reload();
+    } catch (err) {
+      handleApiError(err, 'Failed to set default pipeline.');
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const handleArchivePipeline = async (pipeline: PipelineApiDto) => {
+    if (!canConfigurePipelines) return;
+
+    setIsMutating(true);
+    setBannerError(null);
+    setVersionConflict(false);
+    try {
+      await pipelinesApi.archivePipeline(pipeline.id);
+      toast({ title: `Archived "${pipeline.pipelineName}"`, variant: 'success' });
+      reload();
+    } catch (err) {
+      handleApiError(err, 'Failed to archive pipeline.');
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
+  const handleSaveStage = async (payload: {
+    pipelineId: string;
+    stageId?: string;
+    stageName: string;
+    stageOrder: number;
+    stageCategory: StageCategory;
+    probability: number;
+    expectedVersion?: number;
+  }) => {
+    if (payload.stageId) {
+      await pipelinesApi.updateStage(payload.pipelineId, payload.stageId, {
+        stageName: payload.stageName,
+        stageOrder: payload.stageOrder,
+        stageCategory: payload.stageCategory,
+        probability: payload.probability,
+        expectedVersion: payload.expectedVersion ?? 0,
+      });
+      toast({ title: 'Stage updated', variant: 'success' });
+    } else {
+      await pipelinesApi.createStage(payload.pipelineId, {
+        stageName: payload.stageName,
+        stageOrder: payload.stageOrder,
+        stageCategory: payload.stageCategory,
+        probability: payload.probability,
+      });
+      toast({ title: 'Stage added', variant: 'success' });
+    }
+    reload();
+  };
+
+  const handleReorderStage = async (
+    pipeline: PipelineApiDto,
     stageId: string,
     direction: 'up' | 'down'
   ) => {
     if (!canConfigurePipelines) return;
-    const pipe = pipelines.find((p) => p.id === pipelineId);
-    if (!pipe) return;
-    const activeStages = [...pipe.stages]
-      .filter((s) => !s.isArchived)
-      .sort((a, b) => a.stageOrder - b.stageOrder);
-    const idx = activeStages.findIndex((s) => s.id === stageId);
+    const ordered = [...pipeline.stages].sort((a, b) => a.stageOrder - b.stageOrder);
+    const idx = ordered.findIndex((s) => s.id === stageId);
     const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
-    if (idx === -1 || swapIdx < 0 || swapIdx >= activeStages.length) {
-      return;
+    if (idx === -1 || swapIdx < 0 || swapIdx >= ordered.length) return;
+
+    const nextIds = ordered.map((s) => s.id);
+    const temp = nextIds[idx];
+    nextIds[idx] = nextIds[swapIdx];
+    nextIds[swapIdx] = temp;
+
+    setIsMutating(true);
+    setBannerError(null);
+    setVersionConflict(false);
+    try {
+      await pipelinesApi.reorderStages(pipeline.id, nextIds);
+      reload();
+    } catch (err) {
+      handleApiError(err, 'Failed to reorder stages.');
+    } finally {
+      setIsMutating(false);
     }
-
-    const current = activeStages[idx];
-    const target = activeStages[swapIdx];
-    const updatedStages = pipe.stages.map((s) => {
-      if (s.id === current.id) return { ...s, stageOrder: target.stageOrder };
-      if (s.id === target.id) return { ...s, stageOrder: current.stageOrder };
-      return s;
-    });
-
-    dispatch(reorderPipelineStages({ pipelineId, stages: updatedStages }));
   };
 
-  const handleArchiveStage = (pipelineId: string, stage: PipelineStage) => {
+  const handleArchiveStage = async (
+    pipelineId: string,
+    stage: PipelineStageApiDto
+  ) => {
     if (!canConfigurePipelines) return;
-    const metrics = stageDealMetrics.get(stage.id);
-    if (metrics && metrics.count > 0) {
-      setWarningMsg(
-        `Cannot archive stage "${stage.stageName}" because it currently contains ${metrics.count} active deal(s). Move or close those deals first.`
-      );
-      return;
+
+    setIsMutating(true);
+    setBannerError(null);
+    setVersionConflict(false);
+    try {
+      await pipelinesApi.archiveStage(pipelineId, stage.id);
+      toast({ title: `Archived stage "${stage.stageName}"`, variant: 'success' });
+      reload();
+    } catch (err) {
+      handleApiError(err, 'Failed to archive stage.');
+    } finally {
+      setIsMutating(false);
     }
-    setWarningMsg(null);
-    dispatch(toggleArchivePipelineStage({ pipelineId, stageId: stage.id }));
   };
 
   return (
@@ -215,16 +285,41 @@ export default function PipelinesConfigurationPage() {
         }
       />
 
-      {warningMsg && (
-        <div className="flex items-center justify-between rounded-[var(--radius-md)] border border-[var(--status-proposal)]/30 bg-[var(--status-proposal)]/10 px-4 py-3 text-[13px] text-[var(--text-primary)]">
-          <span>{warningMsg}</span>
-          <button
-            type="button"
-            onClick={() => setWarningMsg(null)}
-            className="text-[12px] font-semibold text-[var(--accent)] hover:underline cursor-pointer"
-          >
-            Dismiss
-          </button>
+      {(error || bannerError) && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-4 py-3 text-[13px] text-[var(--status-lost)]"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{bannerError ?? error}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            {(versionConflict || error) && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setBannerError(null);
+                  setVersionConflict(false);
+                  reload();
+                }}
+                icon={<RefreshCw className="h-3 w-3" />}
+              >
+                Reload
+              </Button>
+            )}
+            {bannerError && !versionConflict && (
+              <button
+                type="button"
+                onClick={() => setBannerError(null)}
+                className="text-[12px] font-semibold hover:underline cursor-pointer"
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -242,8 +337,8 @@ export default function PipelinesConfigurationPage() {
               placeholder="New pipeline name (e.g., Cybersecurity Retainers)..."
             />
           </div>
-          <Button type="submit" variant="primary" size="md">
-            Create Pipeline
+          <Button type="submit" variant="primary" size="md" disabled={isMutating}>
+            {isMutating ? 'Creating...' : 'Create Pipeline'}
           </Button>
           <Button
             type="button"
@@ -256,15 +351,51 @@ export default function PipelinesConfigurationPage() {
         </form>
       )}
 
-      <div className="space-y-6">
-        {pipelines
-          .filter((p) => !p.isArchived)
-          .map((pipeline) => {
-            const activeStages = [...pipeline.stages]
-              .filter((s) => !s.isArchived)
-              .sort((a, b) => a.stageOrder - b.stageOrder);
+      {renamingPipeline && (
+        <form
+          onSubmit={handleRenamePipeline}
+          className="flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4"
+        >
+          <div className="min-w-[260px] flex-1">
+            <Input
+              type="text"
+              required
+              value={renamingPipeline.name}
+              onChange={(e) =>
+                setRenamingPipeline((prev) =>
+                  prev ? { ...prev, name: e.target.value } : null
+                )
+              }
+              placeholder="Pipeline name"
+            />
+          </div>
+          <Button type="submit" variant="primary" size="md" disabled={isMutating}>
+            Save Name
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            onClick={() => setRenamingPipeline(null)}
+          >
+            Cancel
+          </Button>
+        </form>
+      )}
 
-            type StageRow = PipelineStage & { index: number };
+      {isLoading ? (
+        <div className="space-y-4">
+          <div className="h-56 animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]" />
+          <div className="h-44 animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]" />
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {pipelines.map((pipeline) => {
+            const activeStages = [...pipeline.stages].sort(
+              (a, b) => a.stageOrder - b.stageOrder
+            );
+
+            type StageRow = PipelineStageApiDto & { index: number };
             const rows: StageRow[] = activeStages.map((s, index) => ({
               ...s,
               index,
@@ -309,33 +440,21 @@ export default function PipelinesConfigurationPage() {
                 key: 'activeDeals',
                 header: 'Active Deals',
                 align: 'right',
-                render: (stage) => {
-                  const metrics = stageDealMetrics.get(stage.id) ?? {
-                    count: 0,
-                    openValue: 0,
-                  };
-                  return (
-                    <span className="tabular-nums text-[var(--text-secondary)]">
-                      {metrics.count}
-                    </span>
-                  );
-                },
+                render: (stage) => (
+                  <span className="tabular-nums text-[var(--text-secondary)]">
+                    {stage.activeDealCount}
+                  </span>
+                ),
               },
               {
                 key: 'openValue',
                 header: 'Open Value',
                 align: 'right',
-                render: (stage) => {
-                  const metrics = stageDealMetrics.get(stage.id) ?? {
-                    count: 0,
-                    openValue: 0,
-                  };
-                  return (
-                    <span className="font-medium tabular-nums text-[var(--text-primary)]">
-                      {formatCurrency(metrics.openValue, workspace.currencyCode)}
-                    </span>
-                  );
-                },
+                render: (stage) => (
+                  <span className="font-medium tabular-nums text-[var(--text-primary)]">
+                    {formatCurrency(stage.openValue, workspace.currencyCode)}
+                  </span>
+                ),
               },
               ...(canConfigurePipelines
                 ? [
@@ -345,19 +464,14 @@ export default function PipelinesConfigurationPage() {
                       align: 'right' as const,
                       width: '140px',
                       render: (stage: StageRow) => {
-                        const metrics = stageDealMetrics.get(stage.id) ?? {
-                          count: 0,
-                          openValue: 0,
-                        };
-                        const hasActiveDeals = metrics.count > 0;
                         return (
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
-                              disabled={stage.index === 0}
+                              disabled={stage.index === 0 || isMutating}
                               onClick={() =>
-                                handleReorderStage(
-                                  pipeline.id,
+                                void handleReorderStage(
+                                  pipeline,
                                   stage.id,
                                   'up'
                                 )
@@ -370,10 +484,13 @@ export default function PipelinesConfigurationPage() {
                             </button>
                             <button
                               type="button"
-                              disabled={stage.index === activeStages.length - 1}
+                              disabled={
+                                stage.index === activeStages.length - 1 ||
+                                isMutating
+                              }
                               onClick={() =>
-                                handleReorderStage(
-                                  pipeline.id,
+                                void handleReorderStage(
+                                  pipeline,
                                   stage.id,
                                   'down'
                                 )
@@ -401,20 +518,13 @@ export default function PipelinesConfigurationPage() {
                             </button>
                             <button
                               type="button"
+                              disabled={isMutating}
                               onClick={() =>
-                                handleArchiveStage(pipeline.id, stage)
+                                void handleArchiveStage(pipeline.id, stage)
                               }
-                              title={
-                                hasActiveDeals
-                                  ? 'Cannot archive stage with active deals'
-                                  : 'Archive Stage'
-                              }
+                              title="Archive Stage"
                               aria-label={`Archive ${stage.stageName}`}
-                              className={`rounded-[var(--radius-sm)] p-1.5 hover:bg-[var(--surface-subtle)] ${
-                                hasActiveDeals
-                                  ? 'cursor-not-allowed text-[var(--text-muted)]/40'
-                                  : 'cursor-pointer text-[var(--status-proposal)] hover:text-[var(--status-lost)]'
-                              }`}
+                              className="rounded-[var(--radius-sm)] p-1.5 text-[var(--status-proposal)] hover:bg-[var(--surface-subtle)] hover:text-[var(--status-lost)] cursor-pointer"
                             >
                               <Archive className="h-3.5 w-3.5" />
                             </button>
@@ -452,20 +562,58 @@ export default function PipelinesConfigurationPage() {
                   </div>
 
                   {canConfigurePipelines && (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      icon={<Plus className="h-3.5 w-3.5" />}
-                      onClick={() =>
-                        setStageModal({
-                          pipelineId: pipeline.id,
-                          stage: null,
-                          nextOrder: activeStages.length + 1,
-                        })
-                      }
-                    >
-                      Add Stage
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!pipeline.isDefault && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={isMutating}
+                          icon={<Star className="h-3.5 w-3.5" />}
+                          onClick={() => void handleSetDefault(pipeline)}
+                        >
+                          Set Default
+                        </Button>
+                      )}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={isMutating}
+                        icon={<Edit3 className="h-3.5 w-3.5" />}
+                        onClick={() =>
+                          setRenamingPipeline({
+                            pipeline,
+                            name: pipeline.pipelineName,
+                          })
+                        }
+                      >
+                        Rename
+                      </Button>
+                      {!pipeline.isDefault && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={isMutating}
+                          icon={<Archive className="h-3.5 w-3.5" />}
+                          onClick={() => void handleArchivePipeline(pipeline)}
+                        >
+                          Archive
+                        </Button>
+                      )}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={<Plus className="h-3.5 w-3.5" />}
+                        onClick={() =>
+                          setStageModal({
+                            pipelineId: pipeline.id,
+                            stage: null,
+                            nextOrder: activeStages.length + 1,
+                          })
+                        }
+                      >
+                        Add Stage
+                      </Button>
+                    </div>
                   )}
                 </div>
 
@@ -478,7 +626,8 @@ export default function PipelinesConfigurationPage() {
               </div>
             );
           })}
-      </div>
+        </div>
+      )}
 
       {stageModal && (
         <PipelineStageModal

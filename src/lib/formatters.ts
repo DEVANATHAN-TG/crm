@@ -145,3 +145,94 @@ export function isTaskOverdue(
   if (Number.isNaN(dueDate.getTime())) return false;
   return dueDate.getTime() < nowMs;
 }
+
+/**
+ * Formats an ISO UTC timestamp into an HTML `<input type="datetime-local">`
+ * string (`YYYY-MM-DDTHH:mm`) evaluated in the workspace's IANA timezone.
+ */
+export function isoToDateTimeLocalInTimeZone(
+  isoString: string | undefined,
+  timeZone: string = 'UTC'
+): string {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(date);
+
+    const get = (type: Intl.DateTimeFormatPartTypes) =>
+      parts.find((p) => p.type === type)?.value ?? '00';
+    const hour = get('hour') === '24' ? '00' : get('hour');
+    return `${get('year')}-${get('month')}-${get('day')}T${hour}:${get('minute')}`;
+  } catch {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(
+      date.getUTCDate()
+    )}T${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
+  }
+}
+
+/**
+ * Converts an HTML `<input type="datetime-local">` string (`YYYY-MM-DDTHH:mm`)
+ * interpreted in the given workspace IANA timezone into a UTC ISO string.
+ */
+export function dateTimeLocalInTimeZoneToIso(
+  localValue: string,
+  timeZone: string = 'UTC'
+): string {
+  const match = localValue
+    .trim()
+    .match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+  if (!match) return '';
+
+  const [, y, m, d, h, min] = match;
+  const wallAsUtcMs = Date.UTC(
+    Number(y),
+    Number(m) - 1,
+    Number(d),
+    Number(h),
+    Number(min),
+    0,
+    0
+  );
+
+  try {
+    // Compute the timezone offset at the approximate instant via Intl parts
+    const tzParts = new Intl.DateTimeFormat('en-GB', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).formatToParts(new Date(wallAsUtcMs));
+
+    const get = (type: Intl.DateTimeFormatPartTypes) =>
+      Number(tzParts.find((p) => p.type === type)?.value ?? 0);
+    const tzHour = get('hour') === 24 ? 0 : get('hour');
+    const tzAsUtcMs = Date.UTC(
+      get('year'),
+      get('month') - 1,
+      get('day'),
+      tzHour,
+      get('minute'),
+      get('second'),
+      0
+    );
+    const offsetMs = tzAsUtcMs - wallAsUtcMs;
+    return new Date(wallAsUtcMs - offsetMs).toISOString();
+  } catch {
+    return new Date(wallAsUtcMs).toISOString();
+  }
+}

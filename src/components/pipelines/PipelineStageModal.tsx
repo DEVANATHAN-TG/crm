@@ -1,18 +1,27 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X } from 'lucide-react';
-import { PipelineStage, StageCategory } from '@/types/crm';
-import { useAppSelector } from '@/store/hooks';
+import { AlertTriangle, X } from 'lucide-react';
+import { StageCategory } from '@/types/crm';
+import { PipelineStageApiDto } from '@/lib/api/pipelines';
+import { ApiError } from '@/lib/api/client';
 import { Button, Input, Select } from '@/components/ui';
 
 interface PipelineStageModalProps {
   isOpen: boolean;
   onClose: () => void;
   pipelineId: string;
-  initialStage?: PipelineStage | null;
+  initialStage?: PipelineStageApiDto | null;
   nextOrder: number;
-  onSave: (stage: PipelineStage) => void;
+  onSave: (payload: {
+    pipelineId: string;
+    stageId?: string;
+    stageName: string;
+    stageOrder: number;
+    stageCategory: StageCategory;
+    probability: number;
+    expectedVersion?: number;
+  }) => Promise<void>;
 }
 
 export function PipelineStageModal({
@@ -23,8 +32,6 @@ export function PipelineStageModal({
   nextOrder,
   onSave,
 }: PipelineStageModalProps) {
-  const workspace = useAppSelector((s) => s.workspace.workspace);
-
   const [stageName, setStageName] = useState(initialStage?.stageName ?? '');
   const [stageCategory, setStageCategory] = useState<StageCategory>(
     initialStage?.stageCategory ?? 'Open'
@@ -32,30 +39,47 @@ export function PipelineStageModal({
   const [probability, setProbability] = useState(
     String(initialStage?.probability ?? 50)
   );
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   if (!isOpen) return null;
 
   const isEditing = Boolean(initialStage);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!stageName.trim()) return;
 
     const prob = Math.min(100, Math.max(0, Number(probability) || 0));
-    const saved: PipelineStage = {
-      id: initialStage?.id ?? `stg_${Date.now()}`,
-      workspaceId: workspace.id,
-      pipelineId,
-      stageName: stageName.trim(),
-      stageOrder: initialStage?.stageOrder ?? nextOrder,
-      stageCategory,
-      probability:
-        stageCategory === 'Won' ? 100 : stageCategory === 'Lost' ? 0 : prob,
-      isArchived: initialStage?.isArchived ?? false,
-    };
+    const effectiveProb =
+      stageCategory === 'Won' ? 100 : stageCategory === 'Lost' ? 0 : prob;
 
-    onSave(saved);
-    onClose();
+    setIsSaving(true);
+    setError(null);
+    try {
+      await onSave({
+        pipelineId,
+        stageId: initialStage?.id,
+        stageName: stageName.trim(),
+        stageOrder: initialStage?.stageOrder ?? nextOrder,
+        stageCategory,
+        probability: effectiveProb,
+        expectedVersion: initialStage?.version,
+      });
+      onClose();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 409 && err.code === 'VERSION_CONFLICT') {
+          setError('This record was changed by someone else. Reload and try again.');
+        } else {
+          setError(err.message);
+        }
+      } else {
+        setError('Failed to save stage.');
+      }
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -76,6 +100,16 @@ export function PipelineStageModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
+          {error && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-3 py-2 text-xs text-[var(--status-lost)]"
+            >
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
           <Input
             label="Stage Name *"
             type="text"
@@ -120,8 +154,8 @@ export function PipelineStageModal({
             <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary">
-              {isEditing ? 'Save Stage' : 'Add Stage'}
+            <Button type="submit" variant="primary" disabled={isSaving}>
+              {isSaving ? 'Saving...' : isEditing ? 'Save Stage' : 'Add Stage'}
             </Button>
           </div>
         </form>

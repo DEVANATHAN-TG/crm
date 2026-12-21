@@ -1,46 +1,40 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  AlertCircle,
+  AlertTriangle,
+  Bell,
   BellOff,
   CheckCheck,
-  RotateCcw,
-  Search,
+  RefreshCw,
   ShieldAlert,
-  SlidersHorizontal,
 } from 'lucide-react';
-import { NotificationItem, NotificationPreferences } from '@/types/crm';
-import { useAppDispatch, useAppSelector } from '@/store/hooks';
+import { useAppSelector } from '@/store/hooks';
+import { hasAction, selectCurrentPermissions } from '@/store/rbac';
+import { ApiError } from '@/lib/api/client';
 import {
-  hasAction,
-  selectCurrentPermissions,
-  selectCurrentUser,
-} from '@/store/rbac';
-import {
-  isNotificationActive,
-  isNotificationAllowedByPreferences,
-  markAllNotificationsRead,
-  markNotificationRead,
-} from '@/store/slices/notificationSlice';
-import { updateNotificationPreferences } from '@/store/slices/employeeSlice';
+  BackendNotificationDto,
+  normalizeNotificationId,
+  notificationsApi,
+} from '@/lib/api/notifications';
+import { formatDateTime, formatRelativeTime } from '@/lib/formatters';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { Button, Input } from '@/components/ui';
-import { NotificationFeedCard } from '@/components/notifications/NotificationFeedCard';
+import { Button, StatusDot, useToast } from '@/components/ui';
 import { Pagination } from '@/components/shared/Pagination';
 import { EmptyState } from '@/components/shared/EmptyState';
 
 type StatusFilter = 'all' | 'unread' | 'read';
-type SeverityFilter = 'all' | 'critical' | 'standard';
+type SeverityFilter = 'all' | 'Critical' | 'Standard';
 
 export default function NotificationsPage() {
   const router = useRouter();
-  const dispatch = useAppDispatch();
-
+  const { toast } = useToast();
   const workspace = useAppSelector((s) => s.workspace.workspace);
-  const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
-  const notifications = useAppSelector((s) => s.notifications.notifications);
+
+  const canViewNotifications = hasAction(permissions, 'Notifications', 'View');
 
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
@@ -50,114 +44,125 @@ export default function NotificationsPage() {
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showPreferences, setShowPreferences] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  const canViewNotifications = hasAction(permissions, 'Notifications', 'View');
+  const [items, setItems] = useState<BackendNotificationDto[]>([]);
+  const [total, setTotal] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [isForbidden, setIsForbidden] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
 
-  const userNotifications = useMemo(() => {
-    return notifications
-      .filter(
-        (n) =>
-          n.recipientEmployeeId === currentUser.id &&
-          isNotificationActive(n, now) &&
-          isNotificationAllowedByPreferences(
-            n,
-            currentUser.notificationPreferences
-          )
-      )
-      .sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  useEffect(() => {
+    if (!canViewNotifications) return;
+    let active = true;
+
+    notificationsApi
+      .listNotifications({
+        page,
+        limit: pageSize,
+        status: statusFilter,
+        severity: severityFilter,
+      })
+      .then((res) => {
+        if (!active) return;
+        setItems(res.items);
+        setTotal(res.meta.total);
+        if (typeof res.meta.unreadCount === 'number') {
+          setUnreadCount(res.meta.unreadCount);
+        }
+        setError(null);
+        setIsForbidden(false);
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (err instanceof ApiError && err.status === 403) {
+          setIsForbidden(true);
+        } else if (err instanceof ApiError) {
+          setError(err.message);
+        } else {
+          setError('Failed to load notifications.');
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [canViewNotifications, page, pageSize, statusFilter, severityFilter, reloadTick]);
+
+  const reload = useCallback(() => {
+    setIsLoading(true);
+    setError(null);
+    setReloadTick((t) => t + 1);
+  }, []);
+
+  const handleMarkRead = async (notif: BackendNotificationDto) => {
+    const id = normalizeNotificationId(notif);
+    if (!notif.isRead && id) {
+      setItems((prev) =>
+        prev.map((n) =>
+          normalizeNotificationId(n) === id ? { ...n, isRead: true } : n
+        )
       );
-  }, [
-    notifications,
-    currentUser.id,
-    currentUser.notificationPreferences,
-    now,
-  ]);
-
-  const counts = useMemo(() => {
-    const total = userNotifications.length;
-    const unread = userNotifications.filter((n) => !n.isRead).length;
-    const critical = userNotifications.filter((n) => n.isCritical).length;
-    return { total, unread, critical };
-  }, [userNotifications]);
-
-  const filteredNotifications = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return userNotifications.filter((notif) => {
-      if (statusFilter === 'unread' && notif.isRead) return false;
-      if (statusFilter === 'read' && !notif.isRead) return false;
-      if (severityFilter === 'critical' && !notif.isCritical) return false;
-      if (severityFilter === 'standard' && notif.isCritical) return false;
-      if (
-        q &&
-        !notif.title.toLowerCase().includes(q) &&
-        !notif.message.toLowerCase().includes(q)
-      ) {
-        return false;
+      setUnreadCount((c) => Math.max(0, c - 1));
+      try {
+        await notificationsApi.markRead(id);
+      } catch (err) {
+        reload();
+        toast({
+          variant: 'error',
+          title: 'Could not mark read',
+          description:
+            err instanceof ApiError ? err.message : 'Please try again.',
+        });
       }
-      return true;
-    });
-  }, [userNotifications, statusFilter, severityFilter, searchQuery]);
-
-  const totalPages = Math.max(
-    1,
-    Math.ceil(filteredNotifications.length / pageSize)
-  );
-  const safePage = Math.min(page, totalPages);
-  const paginatedNotifications = useMemo(() => {
-    const start = (safePage - 1) * pageSize;
-    return filteredNotifications.slice(start, start + pageSize);
-  }, [filteredNotifications, safePage, pageSize]);
-
-  const hasActiveFilters =
-    statusFilter !== 'all' ||
-    severityFilter !== 'all' ||
-    searchQuery.trim() !== '';
-
-  const handleClearFilters = () => {
-    setStatusFilter('all');
-    setSeverityFilter('all');
-    setSearchQuery('');
-    setPage(1);
-  };
-
-  const handleSelectNotification = (notif: NotificationItem) => {
-    if (!notif.isRead) {
-      dispatch(
-        markNotificationRead({
-          id: notif.id,
-          readAt: new Date().toISOString(),
-        })
-      );
     }
     if (notif.linkUrl) {
       router.push(notif.linkUrl);
     }
   };
 
-  if (!canViewNotifications) {
+  const handleMarkAllRead = async () => {
+    try {
+      const res = await notificationsApi.markAllRead();
+      toast({
+        variant: 'success',
+        title: 'All notifications marked read',
+        description:
+          res.updatedCount > 0
+            ? `${res.updatedCount} notification(s) updated.`
+            : undefined,
+      });
+      reload();
+    } catch (err) {
+      toast({
+        variant: 'error',
+        title: 'Action failed',
+        description:
+          err instanceof ApiError
+            ? err.message
+            : 'Failed to mark notifications read.',
+      });
+    }
+  };
+
+  if (!canViewNotifications || isForbidden) {
     return (
-      <div className="mx-auto max-w-2xl py-16">
-        <div className="rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--surface)] p-8 text-center">
-          <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-full bg-[var(--status-lost)]/10 text-[var(--status-lost)]">
-            <ShieldAlert className="h-5 w-5" />
-          </div>
-          <h1 className="text-lg font-semibold text-[var(--text-primary)]">
-            Access Restricted
-          </h1>
-          <p className="mt-2 text-sm text-[var(--text-secondary)]">
-            Your current role does not have{' '}
-            <span className="font-medium text-[var(--text-primary)]">
-              Notifications: View
-            </span>{' '}
-            permission. Contact your workspace administrator to request access.
-          </p>
+      <div className="mx-auto max-w-lg py-16 text-center">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--status-lost)]/10 text-[var(--status-lost)]">
+          <ShieldAlert className="h-6 w-6" />
         </div>
+        <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+          Access Restricted
+        </h2>
+        <p className="mt-1 text-sm text-[var(--text-secondary)]">
+          You do not have permission to view Notifications.
+        </p>
       </div>
     );
   }
@@ -166,215 +171,168 @@ export default function NotificationsPage() {
     <div className="space-y-5">
       <PageHeader
         title="Notifications"
-        subtitle={`${counts.total} active alerts · ${counts.unread} unread · ${counts.critical} critical (${workspace.timeZone})`}
+        subtitle={
+          unreadCount > 0
+            ? `${unreadCount} unread notification(s) within the last 180 days.`
+            : 'You are all caught up.'
+        }
         secondarySlot={
           <Button
-            variant={showPreferences ? 'primary' : 'secondary'}
-            size="md"
-            icon={<SlidersHorizontal className="h-4 w-4" />}
-            onClick={() => setShowPreferences((prev) => !prev)}
+            variant="secondary"
+            size="sm"
+            onClick={reload}
+            icon={<RefreshCw className="h-3.5 w-3.5" />}
           >
-            Preferences
+            Refresh
           </Button>
         }
-        primaryAction={
-          <Button
-            variant="primary"
-            size="md"
-            disabled={counts.unread === 0}
-            icon={<CheckCheck className="h-4 w-4" />}
-            onClick={() =>
-              dispatch(
-                markAllNotificationsRead({
-                  recipientEmployeeId: currentUser.id,
-                  readAt: new Date().toISOString(),
-                })
-              )
-            }
-          >
-            Mark All as Read
-          </Button>
+        actionLabel={unreadCount > 0 ? 'Mark all read' : undefined}
+        actionIcon={
+          unreadCount > 0 ? <CheckCheck className="h-3.5 w-3.5" /> : undefined
         }
+        onAction={unreadCount > 0 ? () => void handleMarkAllRead() : undefined}
       />
 
-      {/* Notification Preferences Panel */}
-      {showPreferences && (
-        <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4">
-          <div className="mb-3">
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              Notification Preferences
-            </h2>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Choose which standard alerts appear in your bell &amp; feed.
-            </p>
-          </div>
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3">
+        <div className="flex items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5">
+          {(['all', 'unread', 'read'] as StatusFilter[]).map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => {
+                setStatusFilter(s);
+                setPage(1);
+                setIsLoading(true);
+              }}
+              className={`rounded-[var(--radius-sm)] px-3 py-1 text-[12px] font-medium capitalize transition-colors cursor-pointer ${
+                statusFilter === s
+                  ? 'bg-[var(--surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
 
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-            {(
-              [
-                { key: 'leadAlerts', label: 'Lead Alerts' },
-                { key: 'taskReminders', label: 'Task Reminders' },
-                { key: 'dealUpdates', label: 'Deal Updates' },
-                { key: 'systemAnnouncements', label: 'System Announcements' },
-              ] as { key: keyof NotificationPreferences; label: string }[]
-            ).map((pref) => {
-              const enabled = currentUser.notificationPreferences[pref.key];
-              return (
-                <label
-                  key={pref.key}
-                  className="flex cursor-pointer items-center justify-between rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2.5 text-xs font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)]"
-                >
-                  <span>{pref.label}</span>
-                  <input
-                    type="checkbox"
-                    checked={enabled}
-                    onChange={() =>
-                      dispatch(
-                        updateNotificationPreferences({
-                          employeeId: currentUser.id,
-                          prefs: {
-                            ...currentUser.notificationPreferences,
-                            [pref.key]: !enabled,
-                          },
-                        })
-                      )
-                    }
-                    className="h-4 w-4 rounded border-[var(--border-strong)] accent-[var(--accent)]"
-                  />
-                </label>
-              );
-            })}
-          </div>
+        <select
+          aria-label="Filter by severity"
+          value={severityFilter}
+          onChange={(e) => {
+            setSeverityFilter(e.target.value as SeverityFilter);
+            setPage(1);
+            setIsLoading(true);
+          }}
+          className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+        >
+          <option value="all">All Severities</option>
+          <option value="Critical">Critical</option>
+          <option value="Standard">Standard</option>
+        </select>
+      </div>
+
+      {error && (
+        <div className="flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-4 py-3 text-[13px] text-[var(--status-lost)]">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{error}</span>
         </div>
       )}
 
-      {/* Filter Toolbar */}
-      <div className="flex flex-col gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3.5 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Status Filter */}
-          <div className="flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5">
-            {(
-              [
-                { key: 'all', label: 'All' },
-                { key: 'unread', label: 'Unread' },
-                { key: 'read', label: 'Read' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => {
-                  setStatusFilter(opt.key);
-                  setPage(1);
-                }}
-                className={`rounded-[4px] px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                  statusFilter === opt.key
-                    ? 'bg-[var(--accent-tint)] text-[var(--accent)]'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Severity Filter */}
-          <div className="flex items-center gap-0.5 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5">
-            {(
-              [
-                { key: 'all', label: 'All Severity' },
-                { key: 'critical', label: 'Critical' },
-                { key: 'standard', label: 'Standard' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => {
-                  setSeverityFilter(opt.key);
-                  setPage(1);
-                }}
-                className={`rounded-[4px] px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
-                  severityFilter === opt.key
-                    ? 'bg-[var(--accent-tint)] text-[var(--accent)]'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+      {isLoading ? (
+        <div className="space-y-2.5">
+          {[1, 2, 3, 4].map((n) => (
+            <div
+              key={n}
+              className="h-20 animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]"
+            />
+          ))}
         </div>
-
-        {/* Search & Clear */}
-        <div className="flex flex-1 flex-wrap items-center gap-2 lg:max-w-md lg:justify-end">
-          <Input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Search title or message..."
-            aria-label="Search notifications"
-            leftIcon={<Search className="h-4 w-4" />}
-            wrapperClassName="min-w-[220px] flex-1"
-          />
-
-          {hasActiveFilters && (
-            <Button
-              variant="secondary"
-              size="md"
-              icon={<RotateCcw className="h-3.5 w-3.5" />}
-              onClick={handleClearFilters}
-            >
-              Clear
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {/* Interactive Notification Feed */}
-      {paginatedNotifications.length === 0 ? (
+      ) : items.length === 0 ? (
         <EmptyState
           icon={BellOff}
-          title={
-            hasActiveFilters
-              ? 'No notifications match your filters'
-              : 'Your inbox is empty'
-          }
-          description={
-            hasActiveFilters
-              ? 'Try clearing your search or adjusting the status and severity filters.'
-              : 'New lead alerts, task reminders, and security notices will appear here.'
-          }
-          actionLabel={hasActiveFilters ? 'Clear Filters' : undefined}
-          onAction={hasActiveFilters ? handleClearFilters : undefined}
-          actionVariant="secondary"
+          title="No notifications"
+          description="No notifications match your current filters."
         />
       ) : (
         <div className="space-y-3">
-          {paginatedNotifications.map((notif) => (
-            <NotificationFeedCard
-              key={notif.id}
-              notification={notif}
-              timeZone={workspace.timeZone}
-              now={now}
-              onSelect={handleSelectNotification}
-            />
-          ))}
-          <div className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
-            <Pagination
-              page={safePage}
-              pageSize={pageSize}
-              totalItems={filteredNotifications.length}
-              onPageChange={setPage}
-              onPageSizeChange={(next) => {
-                setPageSize(next);
-                setPage(1);
-              }}
-            />
+          <div className="divide-y divide-[var(--border)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
+            {items.map((notif) => {
+              const id = normalizeNotificationId(notif);
+              const isCritical = notif.severity === 'Critical';
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => void handleMarkRead(notif)}
+                  className={`flex w-full items-start gap-3.5 px-5 py-4 text-left transition-colors hover:bg-[var(--surface-subtle)] cursor-pointer ${
+                    notif.isRead ? 'opacity-80' : 'bg-[var(--accent-subtle)]/20'
+                  }`}
+                >
+                  <div
+                    className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${
+                      isCritical
+                        ? 'bg-[var(--status-lost)]/10 text-[var(--status-lost)]'
+                        : 'bg-[var(--accent-subtle)] text-[var(--accent)]'
+                    }`}
+                  >
+                    {isCritical ? (
+                      <AlertTriangle className="h-4 w-4" />
+                    ) : (
+                      <Bell className="h-4 w-4" />
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <p className="text-[13px] font-semibold text-[var(--text-primary)]">
+                          {notif.title}
+                        </p>
+                        {isCritical && (
+                          <StatusDot status="Critical" tone="lost" />
+                        )}
+                        {!notif.isRead && (
+                          <span className="h-2 w-2 rounded-full bg-[var(--accent)]" />
+                        )}
+                      </div>
+                      <span
+                        title={formatDateTime(
+                          notif.createdAt,
+                          workspace.timeZone
+                        )}
+                        className="text-[11px] text-[var(--text-muted)]"
+                      >
+                        {formatRelativeTime(
+                          notif.createdAt,
+                          workspace.timeZone,
+                          now
+                        )}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+                      {notif.message}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
           </div>
+
+          <Pagination
+            page={page}
+            pageSize={pageSize}
+            totalItems={total}
+            onPageChange={(p) => {
+              setPage(p);
+              setIsLoading(true);
+            }}
+            onPageSizeChange={(limit) => {
+              setPageSize(limit);
+              setPage(1);
+              setIsLoading(true);
+            }}
+          />
         </div>
       )}
     </div>

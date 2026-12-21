@@ -1,34 +1,59 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X } from 'lucide-react';
-import { Company, Employee } from '@/types/crm';
+import { AlertCircle, X } from 'lucide-react';
+import { Company } from '@/types/crm';
 import { useAppSelector } from '@/store/hooks';
 import {
   hasAction,
   selectCurrentPermissions,
   selectCurrentUser,
 } from '@/store/rbac';
+import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
+import { companiesApi, mapCompanyDto } from '@/lib/api/companies';
+import { ApiError } from '@/lib/api/client';
 import { Button, Input, Select } from '@/components/ui';
 
 interface CompanyFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialCompany?: Company | null;
-  assignableEmployees: Employee[];
-  onSave: (company: Company) => void;
+  expectedVersion?: number;
+  onSaved?: (company: Company) => void;
+}
+
+function extractFieldErrors(details: unknown): Record<string, string> {
+  const map: Record<string, string> = {};
+  if (!Array.isArray(details)) return map;
+  for (const issue of details) {
+    if (
+      typeof issue === 'object' &&
+      issue !== null &&
+      'path' in issue &&
+      'message' in issue &&
+      Array.isArray((issue as { path: unknown }).path) &&
+      typeof (issue as { message: unknown }).message === 'string'
+    ) {
+      const pathArr = (issue as { path: unknown[] }).path;
+      const key = typeof pathArr[0] === 'string' ? pathArr[0] : '';
+      if (key && !map[key]) {
+        map[key] = (issue as { message: string }).message;
+      }
+    }
+  }
+  return map;
 }
 
 export function CompanyFormModal({
   isOpen,
   onClose,
   initialCompany,
-  assignableEmployees,
-  onSave,
+  expectedVersion = 0,
+  onSaved,
 }: CompanyFormModalProps) {
-  const workspace = useAppSelector((s) => s.workspace.workspace);
   const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
+  const { employees: assignableEmployees } = useEmployeeOptions();
   const canAssign = hasAction(permissions, 'Customers', 'Assign');
 
   const [companyName, setCompanyName] = useState(
@@ -36,38 +61,79 @@ export function CompanyFormModal({
   );
   const [industry, setIndustry] = useState(initialCompany?.industry ?? '');
   const [website, setWebsite] = useState(initialCompany?.website ?? '');
-  const [location, setLocation] = useState(initialCompany?.location ?? '');
   const [assignedEmployeeId, setAssignedEmployeeId] = useState(
-    initialCompany?.assignedEmployeeId ?? currentUser.id
+    initialCompany?.assignedEmployeeId ?? (canAssign ? currentUser.id : '')
   );
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!isOpen) return null;
 
   const isEditing = Boolean(initialCompany);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const clearFieldError = (key: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!companyName.trim()) return;
+    setFormError(null);
+    setFieldErrors({});
 
-    const nowIso = new Date().toISOString();
-    const saved: Company = {
-      id: initialCompany?.id ?? `comp_${Date.now()}`,
-      workspaceId: workspace.id,
-      companyName: companyName.trim(),
-      industry: industry.trim() || undefined,
-      website: website.trim() || undefined,
-      location: location.trim() || undefined,
-      assignedEmployeeId: canAssign
-        ? assignedEmployeeId || undefined
-        : initialCompany?.assignedEmployeeId ?? currentUser.id,
-      createdBy: initialCompany?.createdBy ?? currentUser.id,
-      isArchived: initialCompany?.isArchived ?? false,
-      createdAt: initialCompany?.createdAt ?? nowIso,
-      updatedAt: nowIso,
-    };
+    if (!companyName.trim()) {
+      setFieldErrors({ companyName: 'Company name is required.' });
+      return;
+    }
 
-    onSave(saved);
-    onClose();
+    setIsSubmitting(true);
+    try {
+      const dto =
+        isEditing && initialCompany
+          ? await companiesApi.updateCompany(initialCompany.id, {
+              companyName: companyName.trim(),
+              industry: industry.trim() || null,
+              website: website.trim() || null,
+              ...(canAssign
+                ? { assignedEmployeeId: assignedEmployeeId || null }
+                : {}),
+              expectedVersion,
+            })
+          : await companiesApi.createCompany({
+              companyName: companyName.trim(),
+              industry: industry.trim() || undefined,
+              website: website.trim() || undefined,
+              ...(canAssign && assignedEmployeeId
+                ? { assignedEmployeeId }
+                : {}),
+            });
+
+      onSaved?.(mapCompanyDto(dto).company);
+      onClose();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 400 && err.details) {
+          const parsed = extractFieldErrors(err.details);
+          if (Object.keys(parsed).length > 0) setFieldErrors(parsed);
+          else setFormError(err.message);
+        } else if (err.status === 409 && err.code === 'VERSION_CONFLICT') {
+          setFormError(
+            'This record was changed by someone else. Reload and try again.'
+          );
+        } else {
+          setFormError(err.message);
+        }
+      } else {
+        setFormError('Failed to save company.');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -100,11 +166,25 @@ export function CompanyFormModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
+          {formError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-3 py-2 text-xs text-[var(--status-lost)]"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
+
           <Input
             label="Company Name"
             required
             value={companyName}
-            onChange={(e) => setCompanyName(e.target.value)}
+            onChange={(e) => {
+              setCompanyName(e.target.value);
+              clearFieldError('companyName');
+            }}
+            error={fieldErrors.companyName}
             placeholder="e.g., Vertex Logistics Ltd"
           />
 
@@ -112,46 +192,51 @@ export function CompanyFormModal({
             <Input
               label="Industry"
               value={industry}
-              onChange={(e) => setIndustry(e.target.value)}
+              onChange={(e) => {
+                setIndustry(e.target.value);
+                clearFieldError('industry');
+              }}
+              error={fieldErrors.industry}
               placeholder="e.g., Financial Services"
             />
             <Input
-              label="Location / City"
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              placeholder="e.g., Bengaluru, IN"
+              label="Website"
+              type="url"
+              value={website}
+              onChange={(e) => {
+                setWebsite(e.target.value);
+                clearFieldError('website');
+              }}
+              error={fieldErrors.website}
+              placeholder="https://example.com"
             />
           </div>
 
-          <Input
-            label="Website"
-            type="url"
-            value={website}
-            onChange={(e) => setWebsite(e.target.value)}
-            placeholder="https://company.example"
-          />
-
           {canAssign && (
             <Select
-              label="Account Owner"
+              label="Assigned Owner"
               value={assignedEmployeeId}
               onChange={(e) => setAssignedEmployeeId(e.target.value)}
             >
               <option value="">Unassigned</option>
               {assignableEmployees.map((emp) => (
                 <option key={emp.id} value={emp.id}>
-                  {emp.fullName} {emp.designation ? `(${emp.designation})` : ''}
+                  {emp.fullName}
                 </option>
               ))}
             </Select>
           )}
 
           <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
-            <Button variant="secondary" onClick={onClose}>
+            <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary">
-              {isEditing ? 'Save Changes' : 'Create Company'}
+            <Button type="submit" variant="primary" disabled={isSubmitting}>
+              {isSubmitting
+                ? 'Saving...'
+                : isEditing
+                  ? 'Save Changes'
+                  : 'Create Company'}
             </Button>
           </div>
         </form>

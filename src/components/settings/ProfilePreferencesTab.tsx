@@ -1,10 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   Edit3,
   Lock,
   Mail,
@@ -17,16 +16,11 @@ import {
 import { useTheme } from '@/components/theme/ThemeProvider';
 import type { ThemeMode } from '@/components/theme/types';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
-import {
-  selectCurrentAuthAccount,
-  selectCurrentPermissions,
-  selectCurrentUser,
-} from '@/store/rbac';
-import {
-  updateEmployeeProfile,
-  updateNotificationPreferences,
-} from '@/store/slices/employeeSlice';
-import { appendAuditLog } from '@/store/slices/crmSlice';
+import { selectCurrentPermissions, selectCurrentUser } from '@/store/rbac';
+import { upsertCurrentEmployee } from '@/store/slices/employeeSlice';
+import { settingsApi } from '@/lib/api/settings';
+import { mapBackendEmployee } from '@/lib/api/auth';
+import { ApiError } from '@/lib/api/client';
 import { Button, Input, StatusDot } from '@/components/ui';
 import { formatDateTime } from '@/lib/formatters';
 import { NotificationPreferences } from '@/types/crm';
@@ -69,59 +63,135 @@ export function ProfilePreferencesTab() {
   const { mode: themeMode, setMode: setThemeMode } = useTheme();
   const workspace = useAppSelector((s) => s.workspace.workspace);
   const currentUser = useAppSelector(selectCurrentUser);
-  const authAccount = useAppSelector(selectCurrentAuthAccount);
-  const employees = useAppSelector((s) => s.employees.employees);
   const permissions = useAppSelector(selectCurrentPermissions);
 
-  const [savedToast, setSavedToast] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [feedback, setFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
-  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [fullName, setFullName] = useState(currentUser.fullName);
   const [phone, setPhone] = useState(currentUser.phone ?? '');
 
-  const supervisor = currentUser.supervisorEmployeeId
-    ? employees.find((e) => e.id === currentUser.supervisorEmployeeId)
-    : undefined;
+  useEffect(() => {
+    let active = true;
 
-  const handleTogglePreference = (key: keyof NotificationPreferences) => {
+    settingsApi
+      .getProfile()
+      .then((dto) => {
+        if (!active) return;
+        const mapped = mapBackendEmployee(dto);
+        dispatch(upsertCurrentEmployee(mapped));
+        setFullName(mapped.fullName);
+        setPhone(mapped.phone ?? '');
+      })
+      .catch((err) => {
+        if (!active) return;
+        setFeedback({
+          type: 'error',
+          message:
+            err instanceof ApiError
+              ? err.message
+              : 'Failed to load profile.',
+        });
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [dispatch]);
+
+  const handleTogglePreference = async (key: keyof NotificationPreferences) => {
     const nextPrefs: NotificationPreferences = {
       ...currentUser.notificationPreferences,
       [key]: !currentUser.notificationPreferences[key],
     };
 
-    dispatch(
-      updateNotificationPreferences({
-        employeeId: currentUser.id,
-        prefs: nextPrefs,
-      })
-    );
-    setSavedToast('Notification preferences updated.');
+    setFeedback(null);
+    try {
+      const updated = await settingsApi.updateProfile({
+        notificationPreferences: nextPrefs,
+      });
+      dispatch(upsertCurrentEmployee(mapBackendEmployee(updated)));
+      setFeedback({
+        type: 'success',
+        message: 'Notification preferences updated.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message:
+          err instanceof ApiError
+            ? err.message
+            : 'Failed to update notification preferences.',
+      });
+    }
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim()) return;
-    dispatch(
-      updateEmployeeProfile({
-        employeeId: currentUser.id,
-        updates: { fullName: fullName.trim(), phone },
-      })
-    );
-    dispatch(
-      appendAuditLog({
-        actorId: currentUser.id,
-        action: 'PERSONAL_PROFILE_UPDATED',
-        targetCollection: 'employees',
-        targetId: currentUser.id,
-        newValue: `${fullName.trim()}`,
-      })
-    );
-    setEditingProfile(false);
-    setSavedToast('Personal profile updated.');
+
+    setIsSaving(true);
+    setFeedback(null);
+    try {
+      const updated = await settingsApi.updateProfile({
+        fullName: fullName.trim(),
+        phone: phone.trim() || null,
+      });
+      dispatch(upsertCurrentEmployee(mapBackendEmployee(updated)));
+      setEditingProfile(false);
+      setFeedback({
+        type: 'success',
+        message: 'Personal profile updated.',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        message:
+          err instanceof ApiError
+            ? err.message
+            : 'Failed to update profile.',
+      });
+    } finally {
+      setIsSaving(false);
+    }
   };
+
+  if (isLoading) {
+    return (
+      <div className="space-y-4">
+        <div className="h-52 animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]" />
+        <div className="h-64 animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
+      {feedback && (
+        <div
+          role="status"
+          className={`flex items-center gap-2 rounded-[var(--radius-md)] border px-4 py-3 text-xs font-medium ${
+            feedback.type === 'success'
+              ? 'border-[var(--status-won)]/30 bg-[var(--status-won)]/10 text-[var(--status-won)]'
+              : 'border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 text-[var(--status-lost)]'
+          }`}
+        >
+          {feedback.type === 'success' ? (
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+          ) : (
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+          )}
+          <span>{feedback.message}</span>
+        </div>
+      )}
+
       {/* Personal Profile Section */}
       <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-6">
         <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] pb-4">
@@ -130,8 +200,8 @@ export function ProfilePreferencesTab() {
               Personal Profile
             </h2>
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              Your employee details and reporting structure in{' '}
-              {workspace.companyName}.
+              Your employee details in {workspace.companyName}. Email,
+              department, and designation can only be changed by an admin.
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -172,12 +242,18 @@ export function ProfilePreferencesTab() {
               <Button
                 variant="secondary"
                 size="sm"
+                type="button"
                 onClick={() => setEditingProfile(false)}
               >
                 Cancel
               </Button>
-              <Button type="submit" variant="primary" size="sm">
-                Save Changes
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                disabled={isSaving}
+              >
+                {isSaving ? 'Saving...' : 'Save Changes'}
               </Button>
             </div>
           </form>
@@ -223,14 +299,6 @@ export function ProfilePreferencesTab() {
               </dt>
               <dd className="mt-1 text-[var(--text-primary)]">
                 {currentUser.designation ?? '—'}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium text-[var(--text-muted)]">
-                Reporting Manager
-              </dt>
-              <dd className="mt-1 text-[var(--text-primary)]">
-                {supervisor ? supervisor.fullName : 'Top-level (None)'}
               </dd>
             </div>
             <div>
@@ -299,7 +367,10 @@ export function ProfilePreferencesTab() {
                   aria-checked={active}
                   onClick={() => {
                     setThemeMode(opt.value);
-                    setSavedToast(`Theme set to ${opt.label}.`);
+                    setFeedback({
+                      type: 'success',
+                      message: `Theme set to ${opt.label}.`,
+                    });
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                     active
@@ -318,23 +389,14 @@ export function ProfilePreferencesTab() {
 
       {/* Notification Preferences Section */}
       <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-6">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
-          <div>
-            <h2 className="text-base font-semibold text-[var(--text-primary)]">
-              Notification Preferences
-            </h2>
-            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              Customize alert categories for {currentUser.fullName}. Changes
-              take effect immediately.
-            </p>
-          </div>
-
-          {savedToast && (
-            <span className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--status-won)]/30 bg-[var(--status-won)]/10 px-2.5 py-1 text-xs font-medium text-[var(--status-won)]">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              {savedToast}
-            </span>
-          )}
+        <div className="mb-5 border-b border-[var(--border)] pb-4">
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">
+            Notification Preferences
+          </h2>
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+            Customize alert categories for {currentUser.fullName}. Changes take
+            effect immediately.
+          </p>
         </div>
 
         <div className="divide-y divide-[var(--border)]">
@@ -358,7 +420,7 @@ export function ProfilePreferencesTab() {
                   role="switch"
                   aria-checked={enabled}
                   aria-label={item.label}
-                  onClick={() => handleTogglePreference(item.key)}
+                  onClick={() => void handleTogglePreference(item.key)}
                   className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-[var(--duration-fast)] ${
                     enabled
                       ? 'bg-[var(--accent)]'
@@ -399,143 +461,14 @@ export function ProfilePreferencesTab() {
               type="button"
               role="switch"
               aria-checked={true}
+              aria-label="Critical Security Alerts (locked on)"
               disabled
-              aria-label="Critical Security Alerts (Locked ON)"
               className="relative inline-flex h-6 w-11 shrink-0 cursor-not-allowed rounded-full border-2 border-transparent bg-[var(--status-lost)] opacity-70"
             >
               <span className="pointer-events-none inline-block h-5 w-5 translate-x-5 transform rounded-full bg-white shadow-xs" />
             </button>
           </div>
         </div>
-      </section>
-
-      {/* Collapsible Advanced / Technical Identity Section */}
-      <section className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]">
-        <button
-          type="button"
-          onClick={() => setShowAdvanced((prev) => !prev)}
-          aria-expanded={showAdvanced}
-          className="flex w-full items-center justify-between px-6 py-4 text-left transition-colors hover:bg-[var(--surface-subtle)] cursor-pointer"
-        >
-          <div>
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              Advanced — Account &amp; Session Details
-            </h2>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Employee ID, decoupled AuthAccount status, and login telemetry.
-            </p>
-          </div>
-          {showAdvanced ? (
-            <ChevronDown className="h-4 w-4 text-[var(--text-muted)]" />
-          ) : (
-            <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
-          )}
-        </button>
-
-        {showAdvanced && (
-          <div className="border-t border-[var(--border)] px-6 py-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">
-                Credential Status
-              </span>
-              <StatusDot status={authAccount?.status ?? 'Unknown'} />
-            </div>
-
-            {authAccount ? (
-              <dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
-                <div>
-                  <dt className="text-xs font-medium text-[var(--text-muted)]">
-                    Employee ID
-                  </dt>
-                  <dd className="mt-1 font-mono text-xs text-[var(--text-primary)]">
-                    {currentUser.id}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs font-medium text-[var(--text-muted)]">
-                    Auth Account ID
-                  </dt>
-                  <dd className="mt-1 font-mono text-xs text-[var(--text-primary)]">
-                    {authAccount.id}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs font-medium text-[var(--text-muted)]">
-                    Login Email
-                  </dt>
-                  <dd className="mt-1 text-xs text-[var(--text-primary)]">
-                    {authAccount.email}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs font-medium text-[var(--text-muted)]">
-                    Last Login At
-                  </dt>
-                  <dd className="mt-1 text-xs font-medium text-[var(--text-primary)] tabular-nums">
-                    {formatDateTime(
-                      authAccount.lastLoginAt,
-                      workspace.timeZone
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs font-medium text-[var(--text-muted)]">
-                    Password Updated
-                  </dt>
-                  <dd className="mt-1 text-xs text-[var(--text-secondary)] tabular-nums">
-                    {formatDateTime(
-                      authAccount.passwordUpdatedAt,
-                      workspace.timeZone
-                    )}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs font-medium text-[var(--text-muted)]">
-                    Failed Login Attempts
-                  </dt>
-                  <dd className="mt-1 text-xs text-[var(--text-primary)] tabular-nums">
-                    {authAccount.failedLoginAttempts}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-xs font-medium text-[var(--text-muted)]">
-                    Account Created
-                  </dt>
-                  <dd className="mt-1 text-xs text-[var(--text-secondary)] tabular-nums">
-                    {formatDateTime(authAccount.createdAt, workspace.timeZone)}
-                  </dd>
-                </div>
-                {authAccount.activationExpiresAt && (
-                  <div>
-                    <dt className="text-xs font-medium text-[var(--text-muted)]">
-                      Activation Link Expires At
-                    </dt>
-                    <dd className="mt-1 text-xs text-[var(--status-proposal)] tabular-nums">
-                      {formatDateTime(
-                        authAccount.activationExpiresAt,
-                        workspace.timeZone
-                      )}
-                    </dd>
-                  </div>
-                )}
-              </dl>
-            ) : (
-              <p className="text-xs text-[var(--text-muted)]">
-                No linked AuthAccount record found for this employee.
-              </p>
-            )}
-
-            <div className="rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3 text-xs text-[var(--text-secondary)]">
-              <span className="font-medium text-[var(--text-primary)]">
-                Decoupled Architecture:
-              </span>{' '}
-              Credential state (<span className="font-mono">auth_accounts</span>
-              ) is isolated from CRM profile metadata (
-              <span className="font-mono">employees</span>) so account
-              suspension does not alter historical record ownership.
-            </div>
-          </div>
-        )}
       </section>
     </div>
   );

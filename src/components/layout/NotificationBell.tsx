@@ -1,32 +1,70 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Bell, CheckCheck, AlertTriangle, ArrowRight } from 'lucide-react';
-import { useAppDispatch, useAppSelector } from '@/store/hooks';
-import { selectCurrentUser } from '@/store/rbac';
+import { useAppSelector } from '@/store/hooks';
 import {
-  isNotificationActive,
-  isNotificationAllowedByPreferences,
-  markAllNotificationsRead,
-  markNotificationRead,
-} from '@/store/slices/notificationSlice';
+  BackendNotificationDto,
+  normalizeNotificationId,
+  notificationsApi,
+} from '@/lib/api/notifications';
 import { formatRelativeTime } from '@/lib/formatters';
 
 export function NotificationBell() {
   const router = useRouter();
-  const dispatch = useAppDispatch();
   const workspace = useAppSelector((s) => s.workspace.workspace);
-  const currentUser = useAppSelector(selectCurrentUser);
-  const notifications = useAppSelector((s) => s.notifications.notifications);
 
   const [now, setNow] = useState<number | null>(null);
   const [open, setOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [items, setItems] = useState<BackendNotificationDto[]>([]);
+  const [loading, setLoading] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const rafId = requestAnimationFrame(() => setNow(Date.now()));
     return () => cancelAnimationFrame(rafId);
+  }, []);
+
+  const fetchUnreadCount = useCallback(() => {
+    notificationsApi
+      .getUnreadCount()
+      .then((res) => {
+        setUnreadCount(res.unreadCount ?? 0);
+      })
+      .catch(() => {
+        // Silently ignore polling errors
+      });
+  }, []);
+
+  // Poll unread count every 60s and refetch on window focus
+  useEffect(() => {
+    fetchUnreadCount();
+    const interval = window.setInterval(fetchUnreadCount, 60_000);
+    const onFocus = () => fetchUnreadCount();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [fetchUnreadCount]);
+
+  // Fetch latest 10 when dropdown opens
+  const loadLatest = useCallback(() => {
+    setLoading(true);
+    notificationsApi
+      .listNotifications({ page: 1, limit: 10 })
+      .then((res) => {
+        setItems(res.items);
+        if (typeof res.meta.unreadCount === 'number') {
+          setUnreadCount(res.meta.unreadCount);
+        }
+      })
+      .catch(() => {
+        setItems([]);
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
@@ -49,40 +87,52 @@ export function NotificationBell() {
     };
   }, [open]);
 
-  const userNotifications = notifications
-    .filter(
-      (n) =>
-        n.recipientEmployeeId === currentUser.id &&
-        isNotificationActive(n, now) &&
-        isNotificationAllowedByPreferences(
-          n,
-          currentUser.notificationPreferences
-        )
-    )
-    .sort(
-      (a, b) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-    );
-  const unreadCount = userNotifications.filter((n) => !n.isRead).length;
-
-  const markAsRead = (id: string, linkUrl?: string) => {
-    dispatch(markNotificationRead({ id }));
-    setOpen(false);
-    if (linkUrl) {
-      router.push(linkUrl);
+  const handleToggleOpen = () => {
+    const next = !open;
+    setOpen(next);
+    if (next) {
+      loadLatest();
     }
   };
 
-  const markAllRead = () => {
-    dispatch(markAllNotificationsRead({ recipientEmployeeId: currentUser.id }));
+  const handleItemClick = async (notif: BackendNotificationDto) => {
+    const id = normalizeNotificationId(notif);
+    if (!notif.isRead && id) {
+      setItems((prev) =>
+        prev.map((n) =>
+          normalizeNotificationId(n) === id ? { ...n, isRead: true } : n
+        )
+      );
+      setUnreadCount((c) => Math.max(0, c - 1));
+      try {
+        await notificationsApi.markRead(id);
+      } catch {
+        fetchUnreadCount();
+      }
+    }
+    setOpen(false);
+    if (notif.linkUrl) {
+      router.push(notif.linkUrl);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setUnreadCount(0);
+    try {
+      await notificationsApi.markAllRead();
+    } catch {
+      fetchUnreadCount();
+      loadLatest();
+    }
   };
 
   return (
     <div className="relative" ref={bellRef}>
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]"
+        onClick={handleToggleOpen}
+        className="relative inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
         aria-label={
           unreadCount > 0
             ? `Notifications (${unreadCount} unread)`
@@ -95,7 +145,7 @@ export function NotificationBell() {
         {unreadCount > 0 && (
           <span
             aria-hidden="true"
-            className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[var(--accent)] ring-2 ring-[var(--surface)]"
+            className="absolute right-1.5 top-1.5 flex h-2 w-2 rounded-full bg-[var(--accent)] ring-2 ring-[var(--surface)]"
           />
         )}
       </button>
@@ -112,16 +162,14 @@ export function NotificationBell() {
                 Notifications
               </h3>
               <p className="text-[11px] text-[var(--text-muted)]">
-                {unreadCount > 0
-                  ? `${unreadCount} unread`
-                  : 'All caught up'}
+                {unreadCount > 0 ? `${unreadCount} unread` : 'All caught up'}
               </p>
             </div>
             {unreadCount > 0 && (
               <button
                 type="button"
-                onClick={markAllRead}
-                className="flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-1 text-xs font-medium text-[var(--accent-text)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--accent-tint)]"
+                onClick={() => void handleMarkAllRead()}
+                className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-1 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent-subtle)] cursor-pointer"
               >
                 <CheckCheck className="h-3.5 w-3.5" />
                 Mark all read
@@ -129,60 +177,80 @@ export function NotificationBell() {
             )}
           </div>
 
-          <div className="max-h-80 divide-y divide-[var(--border)] overflow-y-auto">
-            {userNotifications.length === 0 ? (
-              <div className="px-4 py-8 text-center text-xs text-[var(--text-muted)]">
-                No notifications right now.
-              </div>
-            ) : (
-              userNotifications.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => markAsRead(item.id, item.linkUrl)}
-                  className="flex w-full items-start gap-2.5 px-4 py-3 text-left transition-colors duration-[var(--duration-fast)] hover:bg-[var(--surface-subtle)]"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
-                      !item.isRead
-                        ? 'bg-[var(--accent)]'
-                        : 'bg-transparent'
-                    }`}
+          <div className="max-h-96 overflow-y-auto divide-y divide-[var(--border)]">
+            {loading ? (
+              <div className="space-y-2 p-4">
+                {[1, 2, 3].map((n) => (
+                  <div
+                    key={n}
+                    className="h-12 animate-pulse rounded-[var(--radius-sm)] bg-[var(--surface-subtle)]"
                   />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-xs font-semibold text-[var(--text-primary)]">
-                        {item.isCritical && (
-                          <AlertTriangle className="mr-1 inline h-3.5 w-3.5 text-[var(--status-proposal)]" />
+                ))}
+              </div>
+            ) : items.length === 0 ? (
+              <p className="px-4 py-8 text-center text-xs text-[var(--text-muted)]">
+                No notifications yet.
+              </p>
+            ) : (
+              items.map((notif) => {
+                const id = normalizeNotificationId(notif);
+                const isCritical = notif.severity === 'Critical';
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => void handleItemClick(notif)}
+                    className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--surface-subtle)] cursor-pointer ${
+                      notif.isRead ? 'opacity-75' : 'bg-[var(--accent-subtle)]/20'
+                    }`}
+                  >
+                    <div
+                      className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${
+                        isCritical
+                          ? 'bg-[var(--status-lost)]/10 text-[var(--status-lost)]'
+                          : 'bg-[var(--accent-subtle)] text-[var(--accent)]'
+                      }`}
+                    >
+                      {isCritical ? (
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                      ) : (
+                        <Bell className="h-3.5 w-3.5" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-[12px] font-semibold text-[var(--text-primary)] line-clamp-1">
+                          {notif.title}
+                        </p>
+                        {!notif.isRead && (
+                          <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]" />
                         )}
-                        {item.title}
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-[var(--text-secondary)] line-clamp-2">
+                        {notif.message}
                       </p>
-                      <span className="shrink-0 tabular-nums text-[11px] text-[var(--text-muted)]">
+                      <p className="mt-1 text-[10px] text-[var(--text-muted)]">
                         {formatRelativeTime(
-                          item.createdAt,
+                          notif.createdAt,
                           workspace.timeZone,
                           now
                         )}
-                      </span>
+                      </p>
                     </div>
-                    <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                      {item.message}
-                    </p>
-                  </div>
-                </button>
-              ))
+                  </button>
+                );
+              })
             )}
           </div>
 
-          <div className="border-t border-[var(--border)] px-4 py-2.5">
+          <div className="border-t border-[var(--border)] bg-[var(--surface-subtle)]/50 px-4 py-2.5">
             <button
               type="button"
               onClick={() => {
                 setOpen(false);
                 router.push('/notifications');
               }}
-              className="flex w-full items-center justify-center gap-1 rounded-[var(--radius-sm)] py-1 text-xs font-medium text-[var(--accent-text)] transition-colors duration-[var(--duration-fast)] hover:bg-[var(--accent-tint)]"
+              className="flex w-full items-center justify-center gap-1.5 text-[12px] font-medium text-[var(--accent)] hover:underline cursor-pointer"
             >
               View all notifications
               <ArrowRight className="h-3.5 w-3.5" />

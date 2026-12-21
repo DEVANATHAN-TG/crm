@@ -1,0 +1,201 @@
+import { apiClient, PaginationMeta } from '@/lib/api/client';
+import { TaskItem } from '@/types/crm';
+
+export type TaskSegment =
+  | 'today'
+  | 'upcoming'
+  | 'overdue'
+  | 'completed'
+  | 'my'
+  | 'assignedToMe';
+
+export type BackendTaskStatus =
+  | 'Pending'
+  | 'InProgress'
+  | 'Completed'
+  | 'Cancelled';
+
+export type BackendTaskRelatedEntityType =
+  | 'Lead'
+  | 'Company'
+  | 'Contact'
+  | 'Deal';
+
+export interface ResolvedRelatedEntityDto {
+  type: BackendTaskRelatedEntityType;
+  id: string;
+  label: string;
+}
+
+export interface BackendTaskDto {
+  _id?: string;
+  id?: string;
+  workspaceId: string;
+  taskTitle: string;
+  taskType: 'Task' | 'FollowUp';
+  description?: string | null;
+  relatedEntityType?: BackendTaskRelatedEntityType | null;
+  relatedEntityId?: string | null;
+  relatedEntity?: ResolvedRelatedEntityDto | null;
+  assignedEmployeeId: string;
+  createdBy: string;
+  dueAt: string;
+  remindAt?: string | null;
+  priority: 'Low' | 'Normal' | 'High' | 'Urgent';
+  status: BackendTaskStatus;
+  completedAt?: string | null;
+  isArchived: boolean;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TaskWithMeta {
+  task: TaskItem;
+  version: number;
+  relatedEntity?: ResolvedRelatedEntityDto | null;
+}
+
+export interface ListTasksParams {
+  page?: number;
+  limit?: number;
+  segment?: TaskSegment;
+  status?: TaskItem['status'] | BackendTaskStatus;
+  priority?: TaskItem['priority'];
+  taskType?: TaskItem['taskType'];
+  assignedEmployeeId?: string;
+  relatedEntityType?: BackendTaskRelatedEntityType;
+  relatedEntityId?: string;
+  isArchived?: boolean;
+}
+
+export interface CreateTaskPayload {
+  taskTitle: string;
+  taskType?: 'Task' | 'FollowUp';
+  description?: string;
+  relatedEntityType?: BackendTaskRelatedEntityType | null;
+  relatedEntityId?: string | null;
+  assignedEmployeeId?: string | null;
+  dueAt: string;
+  remindAt?: string | null;
+  priority?: 'Low' | 'Normal' | 'High' | 'Urgent';
+  status?: BackendTaskStatus;
+}
+
+export interface UpdateTaskPayload {
+  taskTitle?: string;
+  taskType?: 'Task' | 'FollowUp';
+  description?: string | null;
+  relatedEntityType?: BackendTaskRelatedEntityType | null;
+  relatedEntityId?: string | null;
+  assignedEmployeeId?: string | null;
+  dueAt?: string;
+  remindAt?: string | null;
+  priority?: 'Low' | 'Normal' | 'High' | 'Urgent';
+  status?: BackendTaskStatus;
+  expectedVersion: number;
+}
+
+export function toBackendTaskStatus(
+  status: TaskItem['status'] | BackendTaskStatus
+): BackendTaskStatus {
+  if (status === 'In Progress') return 'InProgress';
+  return status;
+}
+
+export function fromBackendTaskStatus(
+  status: BackendTaskStatus
+): TaskItem['status'] {
+  if (status === 'InProgress') return 'In Progress';
+  return status;
+}
+
+export function mapTaskDto(dto: BackendTaskDto): TaskWithMeta {
+  return {
+    task: {
+      id: dto.id ?? dto._id ?? '',
+      workspaceId: String(dto.workspaceId),
+      taskTitle: dto.taskTitle,
+      taskType: dto.taskType,
+      description: dto.description ?? undefined,
+      relatedEntityType: dto.relatedEntityType ?? undefined,
+      relatedEntityId: dto.relatedEntityId
+        ? String(dto.relatedEntityId)
+        : undefined,
+      assignedEmployeeId: String(dto.assignedEmployeeId),
+      dueAt: dto.dueAt,
+      remindAt: dto.remindAt ?? undefined,
+      priority: dto.priority,
+      status: fromBackendTaskStatus(dto.status),
+      completedAt: dto.completedAt ?? undefined,
+      isArchived: dto.isArchived,
+      createdAt: dto.createdAt,
+    },
+    version: dto.version ?? 0,
+    relatedEntity: dto.relatedEntity ?? null,
+  };
+}
+
+export const tasksApi = {
+  listTasks: async (
+    params: ListTasksParams = {}
+  ): Promise<{ items: BackendTaskDto[]; meta: PaginationMeta }> => {
+    const qs = new URLSearchParams();
+    if (params.page !== undefined) qs.set('page', String(params.page));
+    if (params.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params.segment) qs.set('segment', params.segment);
+    if (params.status) qs.set('status', toBackendTaskStatus(params.status));
+    if (params.priority) qs.set('priority', params.priority);
+    if (params.taskType) qs.set('taskType', params.taskType);
+    if (params.assignedEmployeeId) {
+      qs.set('assignedEmployeeId', params.assignedEmployeeId);
+    }
+    if (params.relatedEntityType) {
+      qs.set('relatedEntityType', params.relatedEntityType);
+    }
+    if (params.relatedEntityId) {
+      qs.set('relatedEntityId', params.relatedEntityId);
+    }
+    if (params.isArchived !== undefined) {
+      qs.set('isArchived', String(params.isArchived));
+    }
+
+    const query = qs.toString();
+    const { data, meta } = await apiClient.getWithMeta<BackendTaskDto[]>(
+      `/api/tasks${query ? `?${query}` : ''}`
+    );
+
+    return {
+      items: data,
+      meta: meta ?? {
+        page: params.page ?? 1,
+        limit: params.limit ?? 10,
+        total: data.length,
+        totalPages: 1,
+      },
+    };
+  },
+
+  getTask: (id: string) => apiClient.get<BackendTaskDto>(`/api/tasks/${id}`),
+
+  createTask: (body: CreateTaskPayload) =>
+    apiClient.post<BackendTaskDto>('/api/tasks', body),
+
+  updateTask: (id: string, body: UpdateTaskPayload) =>
+    apiClient.patch<BackendTaskDto>(`/api/tasks/${id}`, body),
+
+  completeTask: (id: string) =>
+    apiClient.post<BackendTaskDto>(`/api/tasks/${id}/complete`),
+
+  cancelTask: (id: string) =>
+    apiClient.post<BackendTaskDto>(`/api/tasks/${id}/cancel`),
+
+  reopenTask: (id: string) =>
+    apiClient.post<BackendTaskDto>(`/api/tasks/${id}/reopen`),
+
+  archiveTask: (id: string) =>
+    apiClient.post<BackendTaskDto>(`/api/tasks/${id}/archive`),
+
+  restoreTask: (id: string) =>
+    apiClient.post<BackendTaskDto>(`/api/tasks/${id}/restore`),
+};

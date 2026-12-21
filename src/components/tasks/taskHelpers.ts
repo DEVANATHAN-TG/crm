@@ -1,11 +1,6 @@
-import { Company, Contact, Deal, Lead, TaskItem } from '@/types/crm';
+import { TaskItem } from '@/types/crm';
 import { isTaskOverdue } from '@/lib/formatters';
-import {
-  MOCK_COMPANIES,
-  MOCK_CONTACTS,
-  MOCK_DEALS,
-  MOCK_LEADS,
-} from '@/lib/mock-data/sales';
+import { ResolvedRelatedEntityDto } from '@/lib/api/tasks';
 
 export type TaskUrgencyBucket =
   | 'Overdue'
@@ -14,22 +9,34 @@ export type TaskUrgencyBucket =
   | 'Completed';
 
 /**
- * Checks whether an ISO timestamp falls on the current local calendar day.
- * Returns `false` when `nowMs` is null to keep SSR/prerender deterministic.
+ * Checks whether an ISO timestamp falls on the current calendar day in the
+ * given IANA timezone. Returns `false` when `nowMs` is null to keep SSR deterministic.
  */
 export function isDueToday(
   dueAt: string,
-  nowMs?: number | null
+  nowMs?: number | null,
+  timeZone: string = 'UTC'
 ): boolean {
   if (nowMs == null) return false;
   const due = new Date(dueAt);
   if (Number.isNaN(due.getTime())) return false;
   const now = new Date(nowMs);
-  return (
-    due.getFullYear() === now.getFullYear() &&
-    due.getMonth() === now.getMonth() &&
-    due.getDate() === now.getDate()
-  );
+
+  try {
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    return fmt.format(due) === fmt.format(now);
+  } catch {
+    return (
+      due.getFullYear() === now.getFullYear() &&
+      due.getMonth() === now.getMonth() &&
+      due.getDate() === now.getDate()
+    );
+  }
 }
 
 /**
@@ -37,7 +44,8 @@ export function isDueToday(
  */
 export function getTaskUrgencyBucket(
   task: TaskItem,
-  nowMs?: number | null
+  nowMs?: number | null,
+  timeZone: string = 'UTC'
 ): TaskUrgencyBucket {
   if (task.status === 'Completed' || task.status === 'Cancelled') {
     return 'Completed';
@@ -45,67 +53,38 @@ export function getTaskUrgencyBucket(
   if (isTaskOverdue(task.dueAt, task.status, nowMs)) {
     return 'Overdue';
   }
-  if (isDueToday(task.dueAt, nowMs)) {
+  if (isDueToday(task.dueAt, nowMs, timeZone)) {
     return 'Due Today';
   }
   return 'Upcoming';
 }
 
-export interface RelatedEntityCollections {
-  leads?: Lead[];
-  companies?: Company[];
-  contacts?: Contact[];
-  deals?: Deal[];
-}
-
 /**
- * Resolves a clickable CRM route and display label for a task's linked entity.
+ * Resolves a clickable CRM route and display label from the API's resolved
+ * `relatedEntity { type, id, label }` object (no Redux/mock lookups).
  */
 export function getRelatedEntityInfo(
-  type?: TaskItem['relatedEntityType'],
-  id?: string,
-  collections?: RelatedEntityCollections
+  relatedEntity?: ResolvedRelatedEntityDto | null
 ): { href: string | null; label: string } {
-  if (!type || !id) {
+  if (!relatedEntity || !relatedEntity.type || !relatedEntity.id) {
     return { href: null, label: 'Standalone' };
   }
 
-  const leads = collections?.leads ?? MOCK_LEADS;
-  const companies = collections?.companies ?? MOCK_COMPANIES;
-  const contacts = collections?.contacts ?? MOCK_CONTACTS;
-  const deals = collections?.deals ?? MOCK_DEALS;
+  const { type, id, label } = relatedEntity;
+  const display = label ? `${type}: ${label}` : `${type}: ${id}`;
 
   if (type === 'Lead') {
-    const lead = leads.find((l) => l.id === id);
-    return {
-      href: `/leads/${id}`,
-      label: lead ? `Lead: ${lead.fullName}` : `Lead: ${id}`,
-    };
+    return { href: `/leads/${id}`, label: display };
   }
-
   if (type === 'Company') {
-    const comp = companies.find((c) => c.id === id);
-    return {
-      href: `/customers/${id}`,
-      label: comp ? `Company: ${comp.companyName}` : `Company: ${id}`,
-    };
+    return { href: `/customers/${id}`, label: display };
   }
-
   if (type === 'Contact') {
-    const contact = contacts.find((c) => c.id === id);
-    return {
-      href: contact ? `/customers/${contact.companyId}` : null,
-      label: contact ? `Contact: ${contact.fullName}` : `Contact: ${id}`,
-    };
+    return { href: '/customers', label: display };
   }
-
   if (type === 'Deal') {
-    const deal = deals.find((d) => d.id === id);
-    return {
-      href: `/deals/${id}`,
-      label: deal ? `Deal: ${deal.dealName}` : `Deal: ${id}`,
-    };
+    return { href: `/deals/${id}`, label: display };
   }
 
-  return { href: null, label: `${type}: ${id}` };
+  return { href: null, label: display };
 }

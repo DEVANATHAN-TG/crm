@@ -1,50 +1,66 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { AlertCircle, X } from 'lucide-react';
-import { Employee, TaskItem } from '@/types/crm';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, Search, X } from 'lucide-react';
+import { TaskItem } from '@/types/crm';
 import { useAppSelector } from '@/store/hooks';
 import {
   hasAction,
   selectCurrentPermissions,
   selectCurrentUser,
 } from '@/store/rbac';
+import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
+import { ApiError } from '@/lib/api/client';
+import { leadsApi } from '@/lib/api/leads';
+import { companiesApi } from '@/lib/api/companies';
+import { contactsApi } from '@/lib/api/contacts';
+import { dealsApi } from '@/lib/api/deals';
+import {
+  BackendTaskRelatedEntityType,
+  ResolvedRelatedEntityDto,
+  tasksApi,
+  toBackendTaskStatus,
+} from '@/lib/api/tasks';
+import {
+  dateTimeLocalInTimeZoneToIso,
+  isoToDateTimeLocalInTimeZone,
+} from '@/lib/formatters';
 import { Button, Input, Select, Textarea } from '@/components/ui';
 
 interface TaskFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialTask?: TaskItem | null;
-  assignableEmployees: Employee[];
-  onSave: (task: TaskItem) => void;
+  initialRelatedEntity?: ResolvedRelatedEntityDto | null;
+  expectedVersion?: number;
+  onSaved?: () => void;
 }
 
-function toLocalInputValue(iso?: string): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(
-    d.getDate()
-  )}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+interface EntityOption {
+  id: string;
+  label: string;
+}
+
+function getDefaultDueLocal(timeZone: string): string {
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  return isoToDateTimeLocalInTimeZone(tomorrow.toISOString(), timeZone);
 }
 
 export function TaskFormModal({
   isOpen,
   onClose,
   initialTask,
-  assignableEmployees,
-  onSave,
+  initialRelatedEntity,
+  expectedVersion = 0,
+  onSaved,
 }: TaskFormModalProps) {
   const workspace = useAppSelector((s) => s.workspace.workspace);
   const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
-  const leads = useAppSelector((s) => s.crm.leads);
-  const companies = useAppSelector((s) => s.crm.companies);
-  const contacts = useAppSelector((s) => s.crm.contacts);
-  const deals = useAppSelector((s) => s.crm.deals);
+  const { employees: assignableEmployees } = useEmployeeOptions();
 
   const canAssign = hasAction(permissions, 'Tasks', 'Assign');
+  const timeZone = workspace.timeZone || 'UTC';
 
   const [taskTitle, setTaskTitle] = useState(initialTask?.taskTitle ?? '');
   const [taskType, setTaskType] = useState<TaskItem['taskType']>(
@@ -60,16 +76,20 @@ export function TaskFormModal({
     initialTask?.status ?? 'Pending'
   );
   const [dueLocal, setDueLocal] = useState(
-    toLocalInputValue(initialTask?.dueAt) || '2026-12-10T11:00'
+    initialTask?.dueAt
+      ? isoToDateTimeLocalInTimeZone(initialTask.dueAt, timeZone)
+      : getDefaultDueLocal(timeZone)
   );
   const [remindLocal, setRemindLocal] = useState(
-    toLocalInputValue(initialTask?.remindAt)
+    initialTask?.remindAt
+      ? isoToDateTimeLocalInTimeZone(initialTask.remindAt, timeZone)
+      : ''
   );
   const [assignedEmployeeId, setAssignedEmployeeId] = useState(
     initialTask?.assignedEmployeeId ?? currentUser.id
   );
   const [relatedEntityType, setRelatedEntityType] = useState<
-    'None' | 'Lead' | 'Company' | 'Contact' | 'Deal'
+    'None' | BackendTaskRelatedEntityType
   >(
     initialTask?.relatedEntityType === 'Lead' ||
       initialTask?.relatedEntityType === 'Company' ||
@@ -82,160 +102,255 @@ export function TaskFormModal({
     initialTask?.relatedEntityId ?? ''
   );
   const [entitySearch, setEntitySearch] = useState('');
-  const [validationError, setValidationError] = useState<string | null>(null);
+  const [entityOptions, setEntityOptions] = useState<EntityOption[]>([]);
+  const [entityLoading, setEntityLoading] = useState(false);
 
-  const entityOptions = useMemo(() => {
-    const q = entitySearch.trim().toLowerCase();
-    if (relatedEntityType === 'Lead') {
-      return leads
-        .filter((l) => !l.isArchived)
-        .filter((l) =>
-          q
-            ? `${l.fullName} ${l.companyName ?? ''}`.toLowerCase().includes(q)
-            : true
-        )
-        .map((l) => ({
-          id: l.id,
-          label: `${l.fullName} (${l.companyName ?? 'Individual'})`,
-        }));
-    }
-    if (relatedEntityType === 'Company') {
-      return companies
-        .filter((c) => !c.isArchived)
-        .filter((c) => (q ? c.companyName.toLowerCase().includes(q) : true))
-        .map((c) => ({ id: c.id, label: c.companyName }));
-    }
-    if (relatedEntityType === 'Contact') {
-      return contacts
-        .filter((c) => !c.isArchived)
-        .filter((c) =>
-          q ? `${c.fullName} ${c.email}`.toLowerCase().includes(q) : true
-        )
-        .map((c) => ({ id: c.id, label: `${c.fullName} (${c.email})` }));
-    }
-    if (relatedEntityType === 'Deal') {
-      return deals
-        .filter((d) => !d.isArchived)
-        .filter((d) => (q ? d.dealName.toLowerCase().includes(q) : true))
-        .map((d) => ({ id: d.id, label: d.dealName }));
-    }
-    return [];
-  }, [relatedEntityType, entitySearch, leads, companies, contacts, deals]);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  // Async search for active related entities whenever type or search query changes
+  useEffect(() => {
+    if (!isOpen || relatedEntityType === 'None') return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      setEntityLoading(true);
+      const search = entitySearch.trim() || undefined;
+
+      let req: Promise<EntityOption[]>;
+      if (relatedEntityType === 'Lead') {
+        req = leadsApi
+          .listLeads({ search, isArchived: false, limit: 20 })
+          .then((res) =>
+            res.items.map((l) => ({
+              id: l.id ?? l._id ?? '',
+              label: l.companyName
+                ? `${l.fullName} (${l.companyName})`
+                : l.fullName,
+            }))
+          );
+      } else if (relatedEntityType === 'Company') {
+        req = companiesApi
+          .listCompanies({ search, isArchived: false, limit: 20 })
+          .then((res) =>
+            res.items.map((c) => ({
+              id: c.id ?? c._id ?? '',
+              label: c.companyName,
+            }))
+          );
+      } else if (relatedEntityType === 'Contact') {
+        req = contactsApi
+          .listContacts({ search, isArchived: false, limit: 20 })
+          .then((res) =>
+            res.items.map((c) => ({
+              id: c.id ?? c._id ?? '',
+              label: c.email ? `${c.fullName} (${c.email})` : c.fullName,
+            }))
+          );
+      } else {
+        req = dealsApi
+          .listDeals({ search, isArchived: false, limit: 20 })
+          .then((res) =>
+            res.items.map((d) => ({
+              id: d.id ?? d._id ?? '',
+              label: d.dealName,
+            }))
+          );
+      }
+
+      req
+        .then((opts) => {
+          if (!active) return;
+          // Ensure currently selected entity remains visible in edit mode
+          if (
+            initialRelatedEntity &&
+            initialRelatedEntity.type === relatedEntityType &&
+            initialRelatedEntity.id &&
+            !opts.some((o) => o.id === initialRelatedEntity.id)
+          ) {
+            opts.unshift({
+              id: initialRelatedEntity.id,
+              label: initialRelatedEntity.label,
+            });
+          }
+          setEntityOptions(opts);
+        })
+        .catch(() => {
+          if (active) setEntityOptions([]);
+        })
+        .finally(() => {
+          if (active) setEntityLoading(false);
+        });
+    }, 250);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [isOpen, relatedEntityType, entitySearch, initialRelatedEntity]);
 
   if (!isOpen) return null;
 
-  const isEditing = Boolean(initialTask);
-  const resolvedEntityId = entityOptions.some((o) => o.id === relatedEntityId)
-    ? relatedEntityId
-    : entityOptions[0]?.id ?? '';
+  const mapServerErrors = (err: ApiError) => {
+    const nextFieldErrors: Record<string, string> = {};
+    if (Array.isArray(err.details)) {
+      for (const issue of err.details) {
+        if (
+          issue &&
+          typeof issue === 'object' &&
+          'path' in issue &&
+          'message' in issue
+        ) {
+          const path = Array.isArray((issue as { path: unknown }).path)
+            ? String((issue as { path: unknown[] }).path[0] ?? '')
+            : String((issue as { path: unknown }).path ?? '');
+          const message = String((issue as { message: unknown }).message ?? '');
+          if (path && message) nextFieldErrors[path] = message;
+        }
+      }
+    }
+    setFieldErrors(nextFieldErrors);
+    setFormError(
+      err.code === 'VERSION_CONFLICT'
+        ? 'This task was updated by someone else. Close this modal, reload, and try again.'
+        : err.message
+    );
+  };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!taskTitle.trim()) {
-      setValidationError('Task title is required.');
+    setFormError(null);
+    setFieldErrors({});
+
+    const trimmedTitle = taskTitle.trim();
+    if (!trimmedTitle) {
+      setFieldErrors({ taskTitle: 'Task title is required.' });
       return;
     }
 
-    const dueDate = new Date(dueLocal);
-    if (Number.isNaN(dueDate.getTime())) {
-      setValidationError('Please provide a valid due date & time.');
+    const dueAtIso = dateTimeLocalInTimeZoneToIso(dueLocal, timeZone);
+    if (!dueAtIso) {
+      setFieldErrors({ dueAt: 'Please enter a valid due date and time.' });
       return;
     }
 
-    let remindIso: string | undefined;
+    let remindAtIso: string | null = null;
     if (remindLocal.trim()) {
-      const remindDate = new Date(remindLocal);
-      if (Number.isNaN(remindDate.getTime())) {
-        setValidationError('Please provide a valid reminder date & time.');
+      remindAtIso = dateTimeLocalInTimeZoneToIso(remindLocal, timeZone);
+      if (!remindAtIso) {
+        setFieldErrors({
+          remindAt: 'Please enter a valid reminder date and time.',
+        });
         return;
       }
-      if (remindDate.getTime() > dueDate.getTime()) {
-        setValidationError('Reminder date & time must be on or before Due Date.');
+      if (Date.parse(remindAtIso) > Date.parse(dueAtIso)) {
+        setFieldErrors({
+          remindAt: 'Reminder time must be before or equal to the due time.',
+        });
         return;
       }
-      remindIso = remindDate.toISOString();
     }
 
-    const nowIso = new Date().toISOString();
-    const dueIso = dueDate.toISOString();
+    if (relatedEntityType !== 'None' && !relatedEntityId) {
+      setFieldErrors({
+        relatedEntityId: `Please select an active ${relatedEntityType}.`,
+      });
+      return;
+    }
 
-    const saved: TaskItem = {
-      id: initialTask?.id ?? `task_${Date.now()}`,
-      workspaceId: workspace.id,
-      taskTitle: taskTitle.trim(),
-      taskType,
-      description: description.trim() || undefined,
-      relatedEntityType:
-        relatedEntityType === 'None' ? undefined : relatedEntityType,
-      relatedEntityId:
-        relatedEntityType === 'None' ? undefined : resolvedEntityId || undefined,
-      assignedEmployeeId: canAssign
-        ? assignedEmployeeId || currentUser.id
-        : initialTask?.assignedEmployeeId ?? currentUser.id,
-      dueAt: dueIso,
-      remindAt: remindIso,
-      lastReminderSentAt: initialTask?.lastReminderSentAt,
-      priority,
-      status,
-      completedAt:
-        status === 'Completed'
-          ? initialTask?.completedAt ?? nowIso
-          : undefined,
-      isArchived: initialTask?.isArchived ?? false,
-      createdAt: initialTask?.createdAt ?? nowIso,
-    };
+    setSubmitting(true);
+    try {
+      const entityFields =
+        relatedEntityType === 'None'
+          ? { relatedEntityType: null, relatedEntityId: null }
+          : { relatedEntityType, relatedEntityId };
 
-    onSave(saved);
-    onClose();
+      if (initialTask) {
+        await tasksApi.updateTask(initialTask.id, {
+          taskTitle: trimmedTitle,
+          taskType,
+          description: description.trim() || null,
+          priority,
+          status: toBackendTaskStatus(status),
+          dueAt: dueAtIso,
+          remindAt: remindAtIso,
+          ...(canAssign ? { assignedEmployeeId } : {}),
+          ...entityFields,
+          expectedVersion,
+        });
+      } else {
+        await tasksApi.createTask({
+          taskTitle: trimmedTitle,
+          taskType,
+          description: description.trim() || undefined,
+          priority,
+          status: toBackendTaskStatus(status),
+          dueAt: dueAtIso,
+          remindAt: remindAtIso,
+          ...(canAssign && assignedEmployeeId ? { assignedEmployeeId } : {}),
+          ...(relatedEntityType !== 'None' ? entityFields : {}),
+        });
+      }
+
+      onSaved?.();
+      onClose();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        mapServerErrors(err);
+      } else {
+        setFormError('Failed to save task.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={isEditing ? 'Edit Task / Follow-Up' : 'Create Task / Follow-Up'}
-    >
-      <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4">
+      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
         <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <div>
-            <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
-              {isEditing ? 'Edit Task / Follow-Up' : 'Create Task / Follow-Up'}
+            <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
+              {initialTask ? 'Edit Task' : 'New Task / Follow-up'}
             </h2>
-            <p className="text-xs text-[var(--text-secondary)]">
-              {workspace.companyName} · Timezone: {workspace.timeZone}
+            <p className="text-[12px] text-[var(--text-secondary)]">
+              Times are saved in UTC using workspace timezone ({timeZone}).
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+            className="rounded-[var(--radius-sm)] p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-5">
-          {validationError && (
-            <div className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-3 py-2 text-xs text-[var(--status-lost)]">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{validationError}</span>
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 p-5">
+          {formError && (
+            <div className="flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-3 py-2 text-[12px] text-[var(--status-lost)]">
+              <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{formError}</span>
             </div>
           )}
 
-          <Input
-            label="Task Title"
-            required
-            value={taskTitle}
-            onChange={(e) => {
-              setTaskTitle(e.target.value);
-              if (validationError) setValidationError(null);
-            }}
-            placeholder="e.g., Proposal walkthrough call with Apex Retail"
-          />
+          <div>
+            <Input
+              label="Task Title *"
+              required
+              value={taskTitle}
+              onChange={(e) => setTaskTitle(e.target.value)}
+              placeholder="e.g. Follow up on proposal pricing"
+            />
+            {fieldErrors.taskTitle && (
+              <p className="mt-1 text-[11px] text-[var(--status-lost)]">
+                {fieldErrors.taskTitle}
+              </p>
+            )}
+          </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Select
               label="Type"
               value={taskType}
@@ -243,7 +358,7 @@ export function TaskFormModal({
                 setTaskType(e.target.value as TaskItem['taskType'])
               }
             >
-              <option value="FollowUp">Follow-Up</option>
+              <option value="FollowUp">Follow-up</option>
               <option value="Task">Task</option>
             </Select>
 
@@ -263,9 +378,7 @@ export function TaskFormModal({
             <Select
               label="Status"
               value={status}
-              onChange={(e) =>
-                setStatus(e.target.value as TaskItem['status'])
-              }
+              onChange={(e) => setStatus(e.target.value as TaskItem['status'])}
             >
               <option value="Pending">Pending</option>
               <option value="In Progress">In Progress</option>
@@ -274,32 +387,40 @@ export function TaskFormModal({
             </Select>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Input
-              label={`Due Date & Time (${workspace.timeZone})`}
-              type="datetime-local"
-              required
-              value={dueLocal}
-              onChange={(e) => {
-                setDueLocal(e.target.value);
-                if (validationError) setValidationError(null);
-              }}
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <Input
+                label={`Due Date & Time (${timeZone}) *`}
+                type="datetime-local"
+                required
+                value={dueLocal}
+                onChange={(e) => setDueLocal(e.target.value)}
+              />
+              {fieldErrors.dueAt && (
+                <p className="mt-1 text-[11px] text-[var(--status-lost)]">
+                  {fieldErrors.dueAt}
+                </p>
+              )}
+            </div>
 
-            <Input
-              label="Reminder Date & Time (Optional)"
-              type="datetime-local"
-              value={remindLocal}
-              onChange={(e) => {
-                setRemindLocal(e.target.value);
-                if (validationError) setValidationError(null);
-              }}
-            />
+            <div>
+              <Input
+                label="Reminder (Optional)"
+                type="datetime-local"
+                value={remindLocal}
+                onChange={(e) => setRemindLocal(e.target.value)}
+              />
+              {fieldErrors.remindAt && (
+                <p className="mt-1 text-[11px] text-[var(--status-lost)]">
+                  {fieldErrors.remindAt}
+                </p>
+              )}
+            </div>
           </div>
 
           {canAssign && (
             <Select
-              label="Assigned Employee"
+              label="Assigned To"
               value={assignedEmployeeId}
               onChange={(e) => setAssignedEmployeeId(e.target.value)}
             >
@@ -311,69 +432,84 @@ export function TaskFormModal({
             </Select>
           )}
 
-          {/* Optional Linked Record */}
-          <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-3.5">
-            <label className="mb-2 block text-[13px] font-medium text-[var(--text-primary)]">
-              Linked CRM Record (Optional)
-            </label>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Select
-                value={relatedEntityType}
-                onChange={(e) => {
-                  setRelatedEntityType(
-                    e.target.value as
-                      | 'None'
-                      | 'Lead'
-                      | 'Company'
-                      | 'Contact'
-                      | 'Deal'
-                  );
-                  setEntitySearch('');
-                }}
-              >
-                <option value="None">Standalone (No Link)</option>
-                <option value="Lead">Lead</option>
-                <option value="Company">Company</option>
-                <option value="Contact">Contact</option>
-                <option value="Deal">Deal</option>
-              </Select>
+          <div className="space-y-3 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)]/50 p-3">
+            <Select
+              label="Related Record"
+              value={relatedEntityType}
+              onChange={(e) => {
+                const nextType = e.target.value as
+                  | 'None'
+                  | BackendTaskRelatedEntityType;
+                setRelatedEntityType(nextType);
+                setRelatedEntityId('');
+                setEntitySearch('');
+                setEntityOptions([]);
+              }}
+            >
+              <option value="None">Standalone (No linked record)</option>
+              <option value="Lead">Lead</option>
+              <option value="Company">Company</option>
+              <option value="Contact">Contact</option>
+              <option value="Deal">Deal</option>
+            </Select>
 
-              {relatedEntityType !== 'None' && (
-                <div className="space-y-1.5">
+            {relatedEntityType !== 'None' && (
+              <div className="space-y-2">
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
                   <Input
                     value={entitySearch}
                     onChange={(e) => setEntitySearch(e.target.value)}
-                    placeholder={`Filter ${relatedEntityType}...`}
+                    placeholder={`Search active ${relatedEntityType.toLowerCase()}s...`}
+                    className="pl-8"
                   />
-                  <Select
-                    value={resolvedEntityId}
-                    onChange={(e) => setRelatedEntityId(e.target.value)}
-                  >
-                    {entityOptions.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </Select>
                 </div>
-              )}
-            </div>
+                <Select
+                  label={`Select ${relatedEntityType} *`}
+                  value={relatedEntityId}
+                  onChange={(e) => setRelatedEntityId(e.target.value)}
+                  disabled={entityLoading}
+                >
+                  <option value="">
+                    {entityLoading
+                      ? 'Searching...'
+                      : `Choose a ${relatedEntityType.toLowerCase()}...`}
+                  </option>
+                  {entityOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+                {(fieldErrors.relatedEntityId ||
+                  fieldErrors.relatedEntityType) && (
+                  <p className="text-[11px] text-[var(--status-lost)]">
+                    {fieldErrors.relatedEntityId ||
+                      fieldErrors.relatedEntityType}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           <Textarea
-            label="Description / Notes"
+            label="Description (Optional)"
             rows={3}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
-            placeholder="Agenda, call notes, or follow-up checklist..."
+            placeholder="Add context, call agenda, or follow-up notes..."
           />
 
           <div className="flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
-            <Button variant="secondary" onClick={onClose}>
+            <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary">
-              {isEditing ? 'Save Changes' : 'Create Task'}
+            <Button type="submit" disabled={submitting}>
+              {submitting
+                ? 'Saving...'
+                : initialTask
+                ? 'Save Changes'
+                : 'Create Task'}
             </Button>
           </div>
         </form>
