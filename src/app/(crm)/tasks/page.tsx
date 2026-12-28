@@ -57,11 +57,11 @@ import { ArchiveConfirmModal } from '@/components/shared/ArchiveConfirmModal';
 import { Pagination } from '@/components/shared/Pagination';
 import { EmptyState } from '@/components/shared/EmptyState';
 import {
-  LaneBoard,
-  LaneBoardSkeleton,
-  LaneDefinition,
-  LaneDotColor,
-} from '@/components/shared/LaneBoard';
+  KanbanBoard,
+  KanbanBoardSkeleton,
+  KanbanColumnDef,
+  KanbanDotColor,
+} from '@/components/shared/KanbanBoard';
 import { TaskFormModal } from '@/components/tasks/TaskFormModal';
 import { getRelatedEntityInfo } from '@/components/tasks/taskHelpers';
 
@@ -85,7 +85,7 @@ const PRIORITY_OPTIONS: TaskItem['priority'][] = [
 const BOARD_COLUMNS: Array<{
   key: BoardKey;
   title: string;
-  dotColor: LaneDotColor;
+  dotColor: KanbanDotColor;
   defaultCollapsed?: boolean;
   emptyText: string;
 }> = [
@@ -93,26 +93,26 @@ const BOARD_COLUMNS: Array<{
     key: 'overdue',
     title: 'Overdue',
     dotColor: 'red',
-    emptyText: 'No overdue tasks.',
+    emptyText: 'No tasks',
   },
   {
     key: 'today',
     title: 'Due Today',
     dotColor: 'amber',
-    emptyText: 'Nothing due today.',
+    emptyText: 'No tasks',
   },
   {
     key: 'upcoming',
     title: 'Upcoming',
     dotColor: 'blue',
-    emptyText: 'No upcoming tasks.',
+    emptyText: 'No tasks',
   },
   {
     key: 'completed',
     title: 'Completed & Closed',
     dotColor: 'gray',
     defaultCollapsed: true,
-    emptyText: 'No completed tasks yet.',
+    emptyText: 'No tasks',
   },
 ];
 
@@ -139,6 +139,35 @@ const EMPTY_BOARD: BoardState = {
   upcoming: { items: [], total: 0 },
   completed: { items: [], total: 0 },
 };
+
+function getTodayYmdInTimeZone(timeZone: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function addDaysToYmd(ymd: string, deltaDays: number): string {
+  const date = new Date(`${ymd}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + deltaDays);
+  return date.toISOString().slice(0, 10);
+}
+
+function getDatePresetRange(
+  preset: 'today' | 'last7' | 'thisMonth',
+  timeZone: string
+): { from: string; to: string } {
+  const today = getTodayYmdInTimeZone(timeZone);
+  if (preset === 'today') {
+    return { from: today, to: today };
+  }
+  if (preset === 'last7') {
+    return { from: addDaysToYmd(today, -6), to: today };
+  }
+  return { from: `${today.slice(0, 7)}-01`, to: today };
+}
 
 function TasksPageContent() {
   const { toast } = useToast();
@@ -1041,6 +1070,42 @@ function TasksPageContent() {
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-2.5">
                 <div className="flex flex-wrap items-center gap-2">
+                  {(
+                    [
+                      { key: 'today', label: 'Today' },
+                      { key: 'last7', label: 'Last 7 days' },
+                      { key: 'thisMonth', label: 'This month' },
+                    ] as const
+                  ).map((chip) => {
+                    const range = getDatePresetRange(chip.key, timeZone);
+                    const active =
+                      draftDateFrom === range.from && draftDateTo === range.to;
+                    return (
+                      <button
+                        key={chip.key}
+                        type="button"
+                        onClick={() => {
+                          if (active) {
+                            setDraftDateFrom('');
+                            setDraftDateTo('');
+                          } else {
+                            setDraftDateFrom(range.from);
+                            setDraftDateTo(range.to);
+                          }
+                        }}
+                        className={`rounded-full border px-3 py-1 text-[13px] font-medium transition-colors cursor-pointer ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent)] text-white shadow-sm'
+                            : 'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-primary)] hover:border-[var(--accent)]/50 hover:bg-[var(--surface)]'
+                        }`}
+                      >
+                        {chip.label}
+                      </button>
+                    );
+                  })}
+
+                  <span className="mx-1 h-4 w-px bg-[var(--border)]" />
+
                   {PRIORITY_OPTIONS.map((p) => {
                     const active = draftPriority === p;
                     return (
@@ -1192,15 +1257,15 @@ function TasksPageContent() {
           </div>
         )}
 
-        {/* FOCUS BOARD (Swimlanes, derived buckets — drag disabled) */}
+        {/* FOCUS BOARD (Horizontal Kanban, derived buckets — drag disabled) */}
         {viewMode === 'board' && (
           <>
             {boardLoading ? (
-              <LaneBoardSkeleton lanes={3} />
+              <KanbanBoardSkeleton columns={4} />
             ) : (
               (() => {
-                type TaskLaneItem = TaskWithMeta & { id: string };
-                const lanes: LaneDefinition<TaskLaneItem>[] = BOARD_COLUMNS.map(
+                type TaskColItem = TaskWithMeta & { id: string };
+                const columns: KanbanColumnDef<TaskColItem>[] = BOARD_COLUMNS.map(
                   (col) => {
                     const bucket = board[col.key];
                     return {
@@ -1219,15 +1284,21 @@ function TasksPageContent() {
                 );
 
                 return (
-                  <LaneBoard<TaskLaneItem>
-                    lanes={lanes}
+                  <KanbanBoard<TaskColItem>
+                    ariaLabel="Tasks focus board"
+                    columns={columns}
                     canDrag={false}
-                    renderCard={(item, { laneId }) => {
+                    heightClassName={
+                      filterOpen
+                        ? 'h-[calc(100dvh-340px)] min-h-[420px]'
+                        : 'h-[calc(100dvh-215px)] min-h-[420px]'
+                    }
+                    renderCard={(item, { columnId }) => {
                       const { task, relatedEntity } = item;
                       const isDone =
                         task.status === 'Completed' ||
                         task.status === 'Cancelled';
-                      const isOverdue = laneId === 'overdue' && !isDone;
+                      const isOverdue = columnId === 'overdue' && !isDone;
                       const rel = getRelatedEntityInfo(relatedEntity);
                       const assigneeName =
                         employeeNames.get(task.assignedEmployeeId) ?? 'Assigned';

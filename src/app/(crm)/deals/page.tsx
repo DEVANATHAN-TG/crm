@@ -58,11 +58,11 @@ import { ArchiveConfirmModal } from '@/components/shared/ArchiveConfirmModal';
 import { Pagination } from '@/components/shared/Pagination';
 import { EmptyState } from '@/components/shared/EmptyState';
 import {
-  LaneBoard,
-  LaneBoardSkeleton,
-  LaneDefinition,
-  LaneDotColor,
-} from '@/components/shared/LaneBoard';
+  KanbanBoard,
+  KanbanBoardSkeleton,
+  KanbanColumnDef,
+  KanbanDotColor,
+} from '@/components/shared/KanbanBoard';
 import {
   CompactDealCard,
   formatDealCompanyLabel,
@@ -81,7 +81,7 @@ interface PendingOutcomeMove {
 
 const BOARD_PER_STAGE = 12;
 
-function getLaneDotColor(category: StageCategory): LaneDotColor {
+function getLaneDotColor(category: StageCategory): KanbanDotColor {
   if (category === 'Won') return 'green';
   if (category === 'Lost') return 'red';
   return 'indigo';
@@ -150,14 +150,12 @@ function DealsPageContent() {
   );
   const [ownerFilter, setOwnerFilter] = useState('');
   const [showArchived, setShowArchived] = useState(false);
-  const [dateFromFilter, setDateFromFilter] = useState('');
-  const [dateToFilter, setDateToFilter] = useState('');
+  const [closeDateFilter, setCloseDateFilter] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
   const [draftPipelineId, setDraftPipelineId] = useState('');
   const [draftStatus, setDraftStatus] = useState<'' | 'Open' | 'Won' | 'Lost'>('');
   const [draftOwner, setDraftOwner] = useState('');
-  const [draftDateFrom, setDraftDateFrom] = useState('');
-  const [draftDateTo, setDraftDateTo] = useState('');
+  const [draftCloseDate, setDraftCloseDate] = useState('');
   const [draftShowArchived, setDraftShowArchived] = useState(false);
   const [tableLoading, setTableLoading] = useState(false);
   const [tableError, setTableError] = useState<string | null>(null);
@@ -282,8 +280,8 @@ function DealsPageContent() {
         assignedEmployeeId: ownerFilter || undefined,
         search: debouncedSearch || undefined,
         isArchived: showArchived,
-        dateFrom: dateFromFilter || undefined,
-        dateTo: dateToFilter || undefined,
+        dateFrom: closeDateFilter || undefined,
+        dateTo: closeDateFilter || undefined,
       })
       .then((res) => {
         if (!active) return;
@@ -319,8 +317,7 @@ function DealsPageContent() {
     ownerFilter,
     debouncedSearch,
     showArchived,
-    dateFromFilter,
-    dateToFilter,
+    closeDateFilter,
     tableReloadTick,
   ]);
 
@@ -393,17 +390,13 @@ function DealsPageContent() {
     return def?.id ?? first?.id ?? '';
   }, [pipelines]);
 
-  const dateRangeInvalid = Boolean(
-    draftDateFrom && draftDateTo && draftDateTo < draftDateFrom
-  );
-
   const activeFilterCount =
     (activePipelineId && defaultPipelineId && activePipelineId !== defaultPipelineId
       ? 1
       : 0) +
     (statusFilter ? 1 : 0) +
     (ownerFilter ? 1 : 0) +
-    (dateFromFilter || dateToFilter ? 1 : 0) +
+    (closeDateFilter ? 1 : 0) +
     (viewMode === 'table' && showArchived ? 1 : 0);
 
   const toggleFilterPanel = () => {
@@ -411,8 +404,7 @@ function DealsPageContent() {
       setDraftPipelineId(activePipelineId);
       setDraftStatus(statusFilter);
       setDraftOwner(ownerFilter);
-      setDraftDateFrom(dateFromFilter);
-      setDraftDateTo(dateToFilter);
+      setDraftCloseDate(closeDateFilter);
       setDraftShowArchived(showArchived);
     }
     setFilterOpen((prev) => !prev);
@@ -420,15 +412,13 @@ function DealsPageContent() {
 
   const applyDraftFilters = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (dateRangeInvalid) return;
     if (draftPipelineId && draftPipelineId !== selectedPipelineId) {
       setSelectedPipelineId(draftPipelineId);
       if (viewMode === 'board') setBoardLoading(true);
     }
     setStatusFilter(draftStatus);
     setOwnerFilter(draftOwner);
-    setDateFromFilter(draftDateFrom);
-    setDateToFilter(draftDateTo);
+    setCloseDateFilter(draftCloseDate);
     setShowArchived(draftShowArchived);
     setTablePage(1);
     if (viewMode === 'table') setTableLoading(true);
@@ -438,14 +428,12 @@ function DealsPageContent() {
     setDraftPipelineId(defaultPipelineId);
     setDraftStatus('');
     setDraftOwner('');
-    setDraftDateFrom('');
-    setDraftDateTo('');
+    setDraftCloseDate('');
     setDraftShowArchived(false);
     setSelectedPipelineId('');
     setStatusFilter('');
     setOwnerFilter('');
-    setDateFromFilter('');
-    setDateToFilter('');
+    setCloseDateFilter('');
     setShowArchived(false);
     setTablePage(1);
     if (viewMode === 'board') setBoardLoading(true);
@@ -462,22 +450,20 @@ function DealsPageContent() {
       const filtered = mapped.filter(({ deal }) => {
         if (statusFilter && deal.closureStatus !== statusFilter) return false;
         if (ownerFilter && deal.assignedEmployeeId !== ownerFilter) return false;
-        if (dateFromFilter || dateToFilter) {
+        if (closeDateFilter) {
           if (!deal.expectedClosingDate) return false;
           const ymd = toYmdInTimeZone(
             deal.expectedClosingDate,
             workspace.timeZone || 'UTC'
           );
-          if (!ymd) return false;
-          if (dateFromFilter && ymd < dateFromFilter) return false;
-          if (dateToFilter && ymd > dateToFilter) return false;
+          if (ymd !== closeDateFilter) return false;
         }
         return true;
       });
       byStage.set(col.stage.id, filtered);
     });
     return { byStage, byId };
-  }, [board, statusFilter, ownerFilter, dateFromFilter, dateToFilter, workspace.timeZone]);
+  }, [board, statusFilter, ownerFilter, closeDateFilter, workspace.timeZone]);
 
   const executeMoveStage = useCallback(
     async (
@@ -675,10 +661,10 @@ function DealsPageContent() {
   );
 
   const hasBoardClientFilter = Boolean(
-    statusFilter || ownerFilter || dateFromFilter || dateToFilter
+    statusFilter || ownerFilter || closeDateFilter
   );
 
-  const lanes: LaneDefinition<Deal>[] = useMemo(() => {
+  const columns: KanbanColumnDef<Deal>[] = useMemo(() => {
     if (!board) return [];
     return board.columns.map((col) => {
       const dealsInLane = (mappedBoardDeals.byStage.get(col.stage.id) ?? []).map(
@@ -697,7 +683,7 @@ function DealsPageContent() {
         dotColor: getLaneDotColor(col.stage.stageCategory),
         count,
         totalLabel: formatCurrency(totalValue, workspace.currencyCode),
-        subtitle: `${col.stage.probability}% probability`,
+        subtitle: `${col.stage.probability}%`,
         defaultCollapsed: isClosed,
         items: dealsInLane,
         emptyText: 'Drop a deal here',
@@ -1006,45 +992,25 @@ function DealsPageContent() {
               <div
                 className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
                   filterEmployeeOptions.length > 1
-                    ? 'lg:grid-cols-5'
-                    : 'lg:grid-cols-4'
+                    ? 'lg:grid-cols-4'
+                    : 'lg:grid-cols-3'
                 }`}
               >
                 <div className="space-y-1">
                   <label
-                    htmlFor="deals-date-from"
+                    htmlFor="deals-close-date"
                     className="block text-xs font-medium text-[var(--text-secondary)]"
                   >
-                    Expected Close From
+                    Expected Close Date
                   </label>
                   <input
-                    id="deals-date-from"
-                    name="dateFrom"
+                    id="deals-close-date"
+                    name="expectedCloseDate"
                     type="date"
-                    value={draftDateFrom}
-                    onChange={(e) => setDraftDateFrom(e.target.value)}
+                    value={draftCloseDate}
+                    onChange={(e) => setDraftCloseDate(e.target.value)}
                     onInput={(e) =>
-                      setDraftDateFrom((e.target as HTMLInputElement).value)
-                    }
-                    className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="deals-date-to"
-                    className="block text-xs font-medium text-[var(--text-secondary)]"
-                  >
-                    Expected Close To
-                  </label>
-                  <input
-                    id="deals-date-to"
-                    name="dateTo"
-                    type="date"
-                    value={draftDateTo}
-                    onChange={(e) => setDraftDateTo(e.target.value)}
-                    onInput={(e) =>
-                      setDraftDateTo((e.target as HTMLInputElement).value)
+                      setDraftCloseDate((e.target as HTMLInputElement).value)
                     }
                     className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
                   />
@@ -1159,21 +1125,11 @@ function DealsPageContent() {
                   >
                     Clear
                   </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    type="submit"
-                    disabled={dateRangeInvalid}
-                  >
+                  <Button variant="primary" size="sm" type="submit">
                     Apply
                   </Button>
                 </div>
               </div>
-              {dateRangeInvalid && (
-                <p role="alert" className="text-xs text-[var(--status-lost)]">
-                  Expected Close To date must be on or after From date.
-                </p>
-              )}
             </form>
           </div>
         )}
@@ -1235,11 +1191,11 @@ function DealsPageContent() {
           </div>
         )}
 
-        {/* SWIMLANE BOARD VIEW */}
+        {/* HORIZONTAL KANBAN BOARD VIEW */}
         {viewMode === 'board' && (
           <>
             {boardLoading && !board ? (
-              <LaneBoardSkeleton lanes={3} />
+              <KanbanBoardSkeleton columns={4} />
             ) : !board || board.columns.length === 0 ? (
               <EmptyState
                 icon={Briefcase}
@@ -1247,13 +1203,19 @@ function DealsPageContent() {
                 description="Create a pipeline and stages in Pipelines before tracking deals."
               />
             ) : (
-              <LaneBoard<Deal>
-                lanes={lanes}
+              <KanbanBoard<Deal>
+                ariaLabel="Deals pipeline board"
+                columns={columns}
                 canDrag={canEdit}
                 onMove={(dealId, _fromStageId, toStageId) => {
                   const found = mappedBoardDeals.byId.get(dealId);
                   if (found) requestStageMove(found.deal, toStageId);
                 }}
+                heightClassName={
+                  filterOpen
+                    ? 'h-[calc(100dvh-340px)] min-h-[420px]'
+                    : 'h-[calc(100dvh-215px)] min-h-[420px]'
+                }
                 emptyState={
                   totalPipelineDealCount === 0 ? (
                     <EmptyState
