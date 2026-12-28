@@ -30,6 +30,7 @@ const CATEGORY_META: Record<
   LeadAlert: { label: 'Lead Alert', icon: UserPlus },
   TaskReminder: { label: 'Task Reminder', icon: CheckCircle2 },
   DealUpdate: { label: 'Deal Update', icon: Briefcase },
+  CapaUpdate: { label: 'CR & CAPA', icon: AlertTriangle },
   SystemAnnouncement: { label: 'System', icon: Megaphone },
   SecurityAlert: { label: 'Security Alert', icon: ShieldAlert },
   PermissionChanged: { label: 'Permission Changed', icon: AlertTriangle },

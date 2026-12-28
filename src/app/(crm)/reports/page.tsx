@@ -1,12 +1,14 @@
 'use client';
 
 import React, {
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
 } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
   Download,
@@ -42,13 +44,15 @@ import {
   ReportType,
   SalesReportSummary,
 } from '@/lib/api/reports';
+import { useDateRangeFilter } from '@/hooks/useDateRangeFilter';
 import { formatCurrency } from '@/lib/formatters';
 import { LeadStatus } from '@/types/crm';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button, Input, Table, TableColumn, useToast } from '@/components/ui';
 import { EmptyState } from '@/components/shared/EmptyState';
+import { ReportsCapaTab } from '@/components/capa/ReportsCapaTab';
 
-type ReportTabKey = 'revenue' | 'funnel' | 'employees' | 'hygiene';
+type ReportTabKey = 'revenue' | 'funnel' | 'employees' | 'hygiene' | 'capa';
 
 const TABS: Array<{ key: ReportTabKey; label: string; exportType: ReportType }> = [
   { key: 'revenue', label: 'Revenue & Pipeline', exportType: 'sales' },
@@ -82,15 +86,8 @@ const TOOLTIP_STYLE: React.CSSProperties = {
 
 const emptySubscribe = () => () => {};
 
-function getDefaultDateRange(): { dateFrom: string; dateTo: string } {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return { dateFrom: `${y}-${m}-01`, dateTo: `${y}-${m}-${d}` };
-}
-
-export default function ReportsPage() {
+function ReportsPageContent() {
+  const searchParams = useSearchParams();
   const isClient = useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -99,6 +96,7 @@ export default function ReportsPage() {
   const { toast } = useToast();
   const workspace = useAppSelector((s) => s.workspace.workspace);
   const permissions = useAppSelector(selectCurrentPermissions);
+  const canViewCapa = hasAction(permissions, 'Capa', 'View');
   const { employees } = useEmployeeOptions();
   const { pipelines } = usePipelines();
 
@@ -106,19 +104,28 @@ export default function ReportsPage() {
   const canExportReports = hasAction(permissions, 'Reports', 'Export');
   const currencyCode = workspace.currencyCode || 'INR';
 
-  const [activeTab, setActiveTab] = useState<ReportTabKey>('revenue');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const initialTabParam = searchParams.get('tab');
+  const resolvedInitialTab: ReportTabKey =
+    initialTabParam === 'employee-performance' || initialTabParam === 'employees'
+      ? 'employees'
+      : initialTabParam === 'funnel' || initialTabParam === 'lead-conversion'
+        ? 'funnel'
+        : initialTabParam === 'hygiene' || initialTabParam === 'follow-ups'
+          ? 'hygiene'
+          : 'revenue';
+  const [activeTab, setActiveTab] = useState<ReportTabKey>(resolvedInitialTab);
+  const {
+    draftFrom: dateFrom,
+    draftTo: dateTo,
+    appliedFrom: appliedDateFrom,
+    appliedTo: appliedDateTo,
+    validationError: dateRangeError,
+    setFrom: setDateFrom,
+    setTo: setDateTo,
+    apply: applyDateRange,
+    reset: resetDateRange,
+  } = useDateRangeFilter(workspace.timeZone);
   const [employeeId, setEmployeeId] = useState('');
-
-  useEffect(() => {
-    const id = requestAnimationFrame(() => {
-      const defaults = getDefaultDateRange();
-      setDateFrom((prev) => prev || defaults.dateFrom);
-      setDateTo((prev) => prev || defaults.dateTo);
-    });
-    return () => cancelAnimationFrame(id);
-  }, []);
   const [leadSource, setLeadSource] = useState('');
   const [leadStatus, setLeadStatus] = useState('');
   const [dealStageId, setDealStageId] = useState('');
@@ -161,19 +168,19 @@ export default function ReportsPage() {
 
   const sharedFilters = useMemo(
     () => ({
-      dateFrom: dateFrom || undefined,
-      dateTo: dateTo || undefined,
+      dateFrom: appliedDateFrom || undefined,
+      dateTo: appliedDateTo || undefined,
       employeeId: employeeId || undefined,
       leadSource: leadSource || undefined,
       leadStatus: leadStatus || undefined,
       dealStageId: dealStageId || undefined,
       service: service.trim() || undefined,
     }),
-    [dateFrom, dateTo, employeeId, leadSource, leadStatus, dealStageId, service]
+    [appliedDateFrom, appliedDateTo, employeeId, leadSource, leadStatus, dealStageId, service]
   );
 
   useEffect(() => {
-    if (!canViewReports) return;
+    if (!canViewReports || dateRangeError) return;
     let active = true;
 
     const handleErr = (err: unknown) => {
@@ -274,18 +281,19 @@ export default function ReportsPage() {
     return () => {
       active = false;
     };
-  }, [canViewReports, activeTab, sharedFilters, reloadTick]);
+  }, [canViewReports, activeTab, sharedFilters, dateRangeError, reloadTick]);
 
   const reload = useCallback(() => {
-    setIsLoading(true);
-    setError(null);
-    setReloadTick((t) => t + 1);
-  }, []);
+    applyDateRange();
+    if (!dateRangeError) {
+      setIsLoading(true);
+      setError(null);
+      setReloadTick((t) => t + 1);
+    }
+  }, [applyDateRange, dateRangeError]);
 
   const handleReset = () => {
-    const defaults = getDefaultDateRange();
-    setDateFrom(defaults.dateFrom);
-    setDateTo(defaults.dateTo);
+    resetDateRange();
     setEmployeeId('');
     setLeadSource('');
     setLeadStatus('');
@@ -293,6 +301,7 @@ export default function ReportsPage() {
     setService('');
     setIsLoading(true);
     setError(null);
+    setReloadTick((t) => t + 1);
   };
 
   const handleExport = async (format: ExportFormat) => {
@@ -537,7 +546,28 @@ export default function ReportsPage() {
             {tab.label}
           </button>
         ))}
+        {canViewCapa && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('capa')}
+            className={`rounded-[var(--radius-sm)] px-3.5 py-2 text-[13px] font-medium transition-colors cursor-pointer ${
+              activeTab === 'capa'
+                ? 'bg-[var(--accent-subtle)] text-[var(--accent)]'
+                : 'text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            CR &amp; CAPA
+          </button>
+        )}
       </div>
+
+      {activeTab === 'capa' && (
+        <ReportsCapaTab
+          dateFrom={dateFrom}
+          dateTo={dateTo}
+          isClient={isClient}
+        />
+      )}
 
       {/* Filters */}
       <div className="grid grid-cols-1 gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
@@ -550,11 +580,17 @@ export default function ReportsPage() {
           </label>
           <input
             id="rep-from"
+            name="dateFrom"
             type="date"
             value={dateFrom}
             onChange={(e) => {
               setDateFrom(e.target.value);
-              setIsLoading(true);
+              if (e.target.value <= dateTo) setIsLoading(true);
+            }}
+            onInput={(e) => {
+              const val = e.currentTarget.value;
+              setDateFrom(val);
+              if (val <= dateTo) setIsLoading(true);
             }}
             className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px]"
           />
@@ -569,11 +605,17 @@ export default function ReportsPage() {
           </label>
           <input
             id="rep-to"
+            name="dateTo"
             type="date"
             value={dateTo}
             onChange={(e) => {
               setDateTo(e.target.value);
-              setIsLoading(true);
+              if (dateFrom <= e.target.value) setIsLoading(true);
+            }}
+            onInput={(e) => {
+              const val = e.currentTarget.value;
+              setDateTo(val);
+              if (dateFrom <= val) setIsLoading(true);
             }}
             className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px]"
           />
@@ -588,6 +630,7 @@ export default function ReportsPage() {
           </label>
           <select
             id="rep-emp"
+            name="employeeId"
             value={employeeId}
             onChange={(e) => {
               setEmployeeId(e.target.value);
@@ -613,6 +656,7 @@ export default function ReportsPage() {
           </label>
           <select
             id="rep-source"
+            name="leadSource"
             value={leadSource}
             onChange={(e) => {
               setLeadSource(e.target.value);
@@ -638,6 +682,7 @@ export default function ReportsPage() {
           </label>
           <select
             id="rep-status"
+            name="leadStatus"
             value={leadStatus}
             onChange={(e) => {
               setLeadStatus(e.target.value);
@@ -663,6 +708,7 @@ export default function ReportsPage() {
           </label>
           <select
             id="rep-stage"
+            name="dealStageId"
             value={dealStageId}
             onChange={(e) => {
               setDealStageId(e.target.value);
@@ -698,10 +744,10 @@ export default function ReportsPage() {
         </div>
       </div>
 
-      {error && (
+      {(dateRangeError || error) && (
         <div className="flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-4 py-3 text-[13px] text-[var(--status-lost)]">
           <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
+          <span>{dateRangeError || error}</span>
         </div>
       )}
 
@@ -1058,5 +1104,19 @@ export default function ReportsPage() {
         </>
       )}
     </div>
+  );
+}
+
+export default function ReportsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-6 text-sm text-[var(--text-secondary)]">
+          Loading reports...
+        </div>
+      }
+    >
+      <ReportsPageContent />
+    </Suspense>
   );
 }

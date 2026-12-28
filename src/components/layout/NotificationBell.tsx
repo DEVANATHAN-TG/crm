@@ -10,10 +10,13 @@ import {
   notificationsApi,
 } from '@/lib/api/notifications';
 import { formatRelativeTime } from '@/lib/formatters';
+import { isClientLoggingOut } from '@/lib/api/client';
+import { registerNotificationPollingStopper } from '@/lib/auth/logout';
 
 export function NotificationBell() {
   const router = useRouter();
   const workspace = useAppSelector((s) => s.workspace.workspace);
+  const isAuthenticated = useAppSelector((s) => s.auth.isAuthenticated);
 
   const [now, setNow] = useState<number | null>(null);
   const [open, setOpen] = useState(false);
@@ -27,28 +30,47 @@ export function NotificationBell() {
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  const fetchUnreadCount = useCallback(() => {
-    notificationsApi
-      .getUnreadCount()
-      .then((res) => {
-        setUnreadCount(res.unreadCount ?? 0);
-      })
-      .catch(() => {
-        // Silently ignore polling errors
-      });
-  }, []);
+  const fetchUnreadCount = useCallback(
+    (signal?: AbortSignal) => {
+      if (!isAuthenticated || isClientLoggingOut()) return;
+      notificationsApi
+        .getUnreadCount(signal)
+        .then((res) => {
+          if (!signal?.aborted) {
+            setUnreadCount(res.unreadCount ?? 0);
+          }
+        })
+        .catch(() => {
+          // Silently ignore polling errors
+        });
+    },
+    [isAuthenticated]
+  );
 
   // Poll unread count every 60s and refetch on window focus
   useEffect(() => {
-    fetchUnreadCount();
-    const interval = window.setInterval(fetchUnreadCount, 60_000);
-    const onFocus = () => fetchUnreadCount();
+    if (!isAuthenticated || isClientLoggingOut()) return;
+    const controller = new AbortController();
+    fetchUnreadCount(controller.signal);
+    const interval = window.setInterval(
+      () => fetchUnreadCount(controller.signal),
+      60_000
+    );
+    const onFocus = () => fetchUnreadCount(controller.signal);
     window.addEventListener('focus', onFocus);
-    return () => {
+
+    const stopPolling = () => {
+      controller.abort();
       window.clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, [fetchUnreadCount]);
+    const unregister = registerNotificationPollingStopper(stopPolling);
+
+    return () => {
+      unregister();
+      stopPolling();
+    };
+  }, [isAuthenticated, fetchUnreadCount]);
 
   // Fetch latest 10 when dropdown opens
   const loadLatest = useCallback(() => {

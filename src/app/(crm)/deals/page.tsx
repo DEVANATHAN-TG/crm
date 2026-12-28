@@ -885,6 +885,8 @@ function DealsPageContent() {
           }
           return (
             <select
+              id={`deal-stage-${deal.id}`}
+              name={`deal-stage-${deal.id}`}
               aria-label={`Stage for ${deal.dealName}`}
               value={deal.dealStageId}
               onChange={(e) => requestStageMove(deal, e.target.value)}
@@ -1098,6 +1100,7 @@ function DealsPageContent() {
             </label>
             <select
               id="pipeline-switcher"
+              name="pipelineId"
               value={activePipelineId}
               disabled={pipelinesLoading || pipelines.length === 0}
               onChange={(e) => {
@@ -1132,6 +1135,8 @@ function DealsPageContent() {
               </div>
 
               <select
+                id="deals-status-filter"
+                name="statusFilter"
                 aria-label="Filter by status"
                 value={statusFilter}
                 onChange={(e) => {
@@ -1150,6 +1155,8 @@ function DealsPageContent() {
               </select>
 
               <select
+                id="deals-owner-filter"
+                name="ownerFilter"
                 aria-label="Filter by owner"
                 value={ownerFilter}
                 onChange={(e) => {
@@ -1167,8 +1174,13 @@ function DealsPageContent() {
                 ))}
               </select>
 
-              <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)] cursor-pointer">
+              <label
+                htmlFor="deals-show-archived"
+                className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)] cursor-pointer"
+              >
                 <input
+                  id="deals-show-archived"
+                  name="showArchived"
                   type="checkbox"
                   checked={showArchived}
                   onChange={(e) => {

@@ -1,5 +1,5 @@
 import { withAuth } from "@/server/auth/withAuth";
-import { Company, Deal, Lead } from "@/server/models";
+import { Capa, Company, Deal, Lead, SupportIssue } from "@/server/models";
 import { buildScopeFilter, hasAction } from "@/server/rbac";
 import { ok } from "@/server/utils/apiResponse";
 
@@ -20,7 +20,9 @@ export const GET = withAuth(async (req, _context, auth) => {
       leads: SearchResultItem[];
       companies: SearchResultItem[];
       deals: SearchResultItem[];
-    }>({ leads: [], companies: [], deals: [] });
+      issues: SearchResultItem[];
+      capas: SearchResultItem[];
+    }>({ leads: [], companies: [], deals: [], issues: [], capas: [] });
   }
 
   const escaped = escapeRegex(q);
@@ -30,8 +32,9 @@ export const GET = withAuth(async (req, _context, auth) => {
   const canViewLeads = hasAction(auth.permissions, "Leads", "View");
   const canViewCustomers = hasAction(auth.permissions, "Customers", "View");
   const canViewDeals = hasAction(auth.permissions, "Deals", "View");
+  const canViewCapa = hasAction(auth.permissions, "Capa", "View");
 
-  const [leads, companies, deals] = await Promise.all([
+  const [leads, companies, deals, issues, capas] = await Promise.all([
     canViewLeads
       ? buildScopeFilter(auth, "Leads", {
           ownerField: "createdBy",
@@ -83,12 +86,54 @@ export const GET = withAuth(async (req, _context, auth) => {
             .lean()
         )
       : Promise.resolve([]),
+
+    canViewCapa
+      ? buildScopeFilter(auth, "Capa", {
+          ownerField: "createdBy",
+          assignedField: "assignedEmployeeId",
+        }).then((scope) =>
+          SupportIssue.find({
+            $and: [
+              scope,
+              {
+                isArchived: false,
+                $or: [{ issueNumber: prefixRegex }, { title: prefixRegex }],
+              },
+            ],
+          })
+            .select({ issueNumber: 1, title: 1, status: 1 })
+            .limit(3)
+            .lean()
+        )
+      : Promise.resolve([]),
+
+    canViewCapa
+      ? buildScopeFilter(auth, "Capa", {
+          ownerField: "createdBy",
+          assignedField: "ownerEmployeeId",
+        }).then((scope) =>
+          Capa.find({
+            $and: [
+              scope,
+              {
+                isArchived: false,
+                $or: [{ capaNumber: prefixRegex }, { title: prefixRegex }],
+              },
+            ],
+          })
+            .select({ capaNumber: 1, title: 1, status: 1 })
+            .limit(3)
+            .lean()
+        )
+      : Promise.resolve([]),
   ]);
 
   return ok<{
     leads: SearchResultItem[];
     companies: SearchResultItem[];
     deals: SearchResultItem[];
+    issues: SearchResultItem[];
+    capas: SearchResultItem[];
   }>({
     leads: leads.map((l) => ({
       id: l._id.toString(),
@@ -104,6 +149,16 @@ export const GET = withAuth(async (req, _context, auth) => {
       id: d._id.toString(),
       label: d.dealName,
       subLabel: d.serviceProduct || d.closureStatus,
+    })),
+    issues: issues.map((i) => ({
+      id: i._id.toString(),
+      label: `${i.issueNumber} — ${i.title}`,
+      subLabel: i.status,
+    })),
+    capas: capas.map((c) => ({
+      id: c._id.toString(),
+      label: `${c.capaNumber} — ${c.title}`,
+      subLabel: c.status,
     })),
   });
 });

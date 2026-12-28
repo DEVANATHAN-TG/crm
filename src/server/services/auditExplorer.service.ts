@@ -1,6 +1,8 @@
 import { Types } from "mongoose";
 import { AuthContext } from "@/server/auth/withAuth";
 import {
+  Capa,
+  CapaHistory,
   Company,
   CompanyHistory,
   CustomerInteraction,
@@ -11,20 +13,35 @@ import {
   LeadHistory,
   Notification,
   SecurityAuditLog,
+  SupportIssue,
   Task,
+  Workspace,
 } from "@/server/models";
-import { buildScopeFilter, requireAction, requireAuthority } from "@/server/rbac";
+import {
+  buildScopeFilter,
+  getScopedRecordOrThrow,
+  requireAction,
+  requireAuthority,
+} from "@/server/rbac";
 import { ModuleKey } from "@/server/types/rbac";
-import { ForbiddenError, NotFoundError, ValidationError } from "@/server/utils/errors";
+import { parseDateRange } from "@/server/utils/dateRange";
+import { ValidationError } from "@/server/utils/errors";
 import { PaginationParams } from "@/server/utils/pagination";
+import type {
+  AuditEntityType,
+  ExplorerEvent,
+  ExplorerResponse,
+} from "@/types/audit";
 
-export type AuditEntityType = "Lead" | "Employee" | "Company" | "Deal";
+export type { AuditEntityType, ExplorerEvent, ExplorerResponse };
 
 const ENTITY_MODULE_MAP: Record<AuditEntityType, ModuleKey> = {
   Lead: "Leads",
   Employee: "Employees",
   Company: "Customers",
   Deal: "Deals",
+  Issue: "Capa",
+  Capa: "Capa",
 };
 
 function escapeRegex(value: string): string {
@@ -63,20 +80,18 @@ export async function listAuditLogs(
   }
 
   if (filters.dateFrom || filters.dateTo) {
-    const dateFrom = filters.dateFrom ? new Date(filters.dateFrom) : undefined;
-    const dateTo = filters.dateTo ? new Date(filters.dateTo) : undefined;
-    if (
-      (dateFrom && Number.isNaN(dateFrom.getTime())) ||
-      (dateTo && Number.isNaN(dateTo.getTime()))
-    ) {
-      throw new ValidationError("Invalid dateFrom or dateTo");
-    }
-    if (dateFrom && dateTo && dateFrom > dateTo) {
-      throw new ValidationError("dateFrom must be before or equal to dateTo");
-    }
+    const workspace = await Workspace.findById(ctx.workspaceId).select("timeZone").lean();
+    const timeZone = workspace?.timeZone || "UTC";
+    const { from, toExclusive } = parseDateRange(
+      {
+        dateFrom: filters.dateFrom ?? filters.dateTo,
+        dateTo: filters.dateTo ?? filters.dateFrom,
+      },
+      timeZone
+    );
     const createdAtFilter: Record<string, Date> = {};
-    if (dateFrom) createdAtFilter.$gte = dateFrom;
-    if (dateTo) createdAtFilter.$lte = dateTo;
+    if (filters.dateFrom) createdAtFilter.$gte = from;
+    if (filters.dateTo) createdAtFilter.$lt = toExclusive;
     query.createdAt = createdAtFilter;
   }
 
@@ -117,8 +132,7 @@ async function assertScopedEntityAccess(
   ctx: AuthContext,
   entityType: AuditEntityType,
   entityId: string
-): Promise<void> {
-  assertValidObjectId(entityId, "entityId");
+): Promise<string> {
   requireAuthority(ctx, "View Security Audit Logs");
 
   const moduleKey = ENTITY_MODULE_MAP[entityType];
@@ -127,49 +141,68 @@ async function assertScopedEntityAccess(
   const scopeFields =
     entityType === "Employee"
       ? { ownerField: "_id", assignedField: "_id" }
-      : { ownerField: "createdBy", assignedField: "assignedEmployeeId" };
-  const scopeFilter = await buildScopeFilter(ctx, moduleKey, scopeFields);
+      : entityType === "Capa"
+        ? { ownerField: "createdBy", assignedField: "ownerEmployeeId" }
+        : { ownerField: "createdBy", assignedField: "assignedEmployeeId" };
 
   if (entityType === "Lead") {
-    const exists = await Lead.findOne({ _id: entityId, workspaceId: ctx.workspaceId }).lean();
-    if (!exists) throw new NotFoundError("Lead not found");
-    const scoped = await Lead.findOne({ ...scopeFilter, _id: entityId }).lean();
-    if (!scoped) throw new ForbiddenError("You do not have permission to access this lead");
-  } else if (entityType === "Employee") {
-    const exists = await Employee.findOne({ _id: entityId, workspaceId: ctx.workspaceId }).lean();
-    if (!exists) throw new NotFoundError("Employee not found");
-    const scoped = await Employee.findOne({ ...scopeFilter, _id: entityId }).lean();
-    if (!scoped) throw new ForbiddenError("You do not have permission to access this employee");
-  } else if (entityType === "Company") {
-    const exists = await Company.findOne({ _id: entityId, workspaceId: ctx.workspaceId }).lean();
-    if (!exists) throw new NotFoundError("Company not found");
-    const scoped = await Company.findOne({ ...scopeFilter, _id: entityId }).lean();
-    if (!scoped) throw new ForbiddenError("You do not have permission to access this company");
-  } else if (entityType === "Deal") {
-    const exists = await Deal.findOne({ _id: entityId, workspaceId: ctx.workspaceId }).lean();
-    if (!exists) throw new NotFoundError("Deal not found");
-    const scoped = await Deal.findOne({ ...scopeFilter, _id: entityId }).lean();
-    if (!scoped) throw new ForbiddenError("You do not have permission to access this deal");
+    const doc = await getScopedRecordOrThrow(ctx, "Leads", Lead, entityId, scopeFields, "Lead");
+    return doc.fullName;
   }
-}
-
-export interface AuditTimelineEvent {
-  source: string;
-  action: string;
-  actor: { id: string; fullName?: string; email?: string } | null;
-  relatedIds: Record<string, string | null | undefined>;
-  previousValue: unknown;
-  newValue: unknown;
-  summary: string;
-  at: string;
+  if (entityType === "Employee") {
+    const doc = await getScopedRecordOrThrow(
+      ctx,
+      "Employees",
+      Employee,
+      entityId,
+      scopeFields,
+      "Employee"
+    );
+    return doc.fullName;
+  }
+  if (entityType === "Company") {
+    const doc = await getScopedRecordOrThrow(
+      ctx,
+      "Customers",
+      Company,
+      entityId,
+      scopeFields,
+      "Company"
+    );
+    return doc.companyName;
+  }
+  if (entityType === "Issue") {
+    const doc = await getScopedRecordOrThrow(
+      ctx,
+      "Capa",
+      SupportIssue,
+      entityId,
+      scopeFields,
+      "Support issue"
+    );
+    return `${doc.issueNumber} — ${doc.title}`;
+  }
+  if (entityType === "Capa") {
+    const doc = await getScopedRecordOrThrow(
+      ctx,
+      "Capa",
+      Capa,
+      entityId,
+      scopeFields,
+      "CAPA"
+    );
+    return `${doc.capaNumber} — ${doc.title}`;
+  }
+  const doc = await getScopedRecordOrThrow(ctx, "Deals", Deal, entityId, scopeFields, "Deal");
+  return doc.dealName;
 }
 
 export async function getAuditExplorer(
   ctx: AuthContext,
   entityType: AuditEntityType,
   entityId: string
-): Promise<{ entityType: AuditEntityType; entityId: string; events: AuditTimelineEvent[] }> {
-  await assertScopedEntityAccess(ctx, entityType, entityId);
+): Promise<ExplorerResponse> {
+  const entityLabel = await assertScopedEntityAccess(ctx, entityType, entityId);
 
   const windowStart = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000);
   const entityObjId = new Types.ObjectId(entityId);
@@ -201,7 +234,17 @@ export async function getAuditExplorer(
               .sort({ createdAt: -1 })
               .limit(100)
               .lean()
-          : Promise.resolve([]),
+          : entityType === "Issue"
+            ? CapaHistory.find({ workspaceId: ctx.workspaceId, issueId: entityObjId })
+                .sort({ createdAt: -1 })
+                .limit(100)
+                .lean()
+            : entityType === "Capa"
+              ? CapaHistory.find({ workspaceId: ctx.workspaceId, capaId: entityObjId })
+                  .sort({ createdAt: -1 })
+                  .limit(100)
+                  .lean()
+              : Promise.resolve([]),
 
     entityType === "Employee"
       ? Task.find({
@@ -211,14 +254,16 @@ export async function getAuditExplorer(
           .sort({ updatedAt: -1 })
           .limit(50)
           .lean()
-      : Task.find({
-          workspaceId: ctx.workspaceId,
-          relatedEntityType: entityType,
-          relatedEntityId: entityObjId,
-        })
-          .sort({ updatedAt: -1 })
-          .limit(50)
-          .lean(),
+      : entityType === "Issue" || entityType === "Capa"
+        ? Promise.resolve([])
+        : Task.find({
+            workspaceId: ctx.workspaceId,
+            relatedEntityType: entityType,
+            relatedEntityId: entityObjId,
+          })
+            .sort({ updatedAt: -1 })
+            .limit(50)
+            .lean(),
 
     entityType === "Lead" || entityType === "Company"
       ? CustomerInteraction.find({
@@ -276,7 +321,7 @@ export async function getAuditExplorer(
     return actorMap.get(key) ?? { id: key };
   };
 
-  const events: AuditTimelineEvent[] = [];
+  const events: ExplorerEvent[] = [];
 
   for (const log of auditLogs) {
     events.push({
@@ -295,8 +340,9 @@ export async function getAuditExplorer(
   }
 
   for (const h of histories) {
-    const isDealHistory = "eventType" in h;
-    const action = isDealHistory ? h.eventType : h.actionType;
+    const isDealHistory = "eventType" in h && "changedBy" in h;
+    const isCapaHistory = "eventType" in h && "performedBy" in h;
+    const action = isDealHistory || isCapaHistory ? h.eventType : h.actionType;
     const actorId = isDealHistory ? h.changedBy : h.performedBy;
     events.push({
       source: `${entityType.toLowerCase()}_history`,
@@ -361,7 +407,14 @@ export async function getAuditExplorer(
 
   events.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 
-  return { entityType, entityId, events };
+  return {
+    entity: {
+      type: entityType,
+      id: entityId,
+      label: entityLabel,
+    },
+    events,
+  };
 }
 
 export async function searchAuditEntities(
@@ -376,7 +429,9 @@ export async function searchAuditEntities(
   const scopeFields =
     entityType === "Employee"
       ? { ownerField: "_id", assignedField: "_id" }
-      : { ownerField: "createdBy", assignedField: "assignedEmployeeId" };
+      : entityType === "Capa"
+        ? { ownerField: "createdBy", assignedField: "ownerEmployeeId" }
+        : { ownerField: "createdBy", assignedField: "assignedEmployeeId" };
   const scopeFilter = await buildScopeFilter(ctx, moduleKey, scopeFields);
   const regex = queryText ? new RegExp(escapeRegex(queryText), "i") : null;
 
@@ -428,6 +483,40 @@ export async function searchAuditEntities(
       id: d._id.toString(),
       label: d.companyName,
       subtitle: d.industry ?? "Company",
+    }));
+  }
+
+  if (entityType === "Issue") {
+    const filter: Record<string, unknown> = { ...scopeFilter };
+    if (regex) {
+      filter.$or = [{ issueNumber: regex }, { title: regex }];
+    }
+    const docs = await SupportIssue.find(filter)
+      .select("issueNumber title status")
+      .sort({ updatedAt: -1 })
+      .limit(10)
+      .lean();
+    return docs.map((d) => ({
+      id: d._id.toString(),
+      label: `${d.issueNumber} — ${d.title}`,
+      subtitle: d.status,
+    }));
+  }
+
+  if (entityType === "Capa") {
+    const filter: Record<string, unknown> = { ...scopeFilter };
+    if (regex) {
+      filter.$or = [{ capaNumber: regex }, { title: regex }];
+    }
+    const docs = await Capa.find(filter)
+      .select("capaNumber title status")
+      .sort({ updatedAt: -1 })
+      .limit(10)
+      .lean();
+    return docs.map((d) => ({
+      id: d._id.toString(),
+      label: `${d.capaNumber} — ${d.title}`,
+      subtitle: d.status,
     }));
   }
 

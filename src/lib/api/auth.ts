@@ -1,4 +1,4 @@
-import { apiClient } from '@/lib/api/client';
+import { apiClient, resetLogoutState } from '@/lib/api/client';
 import { AppDispatch } from '@/store';
 import { loginSuccess } from '@/store/slices/authSlice';
 import { upsertCurrentEmployee } from '@/store/slices/employeeSlice';
@@ -21,6 +21,7 @@ export interface BackendEmployeeDto {
     taskReminders: boolean;
     dealUpdates: boolean;
     systemAnnouncements: boolean;
+    capaAlerts: boolean;
   };
   createdAt: string;
 }
@@ -35,6 +36,7 @@ export interface BackendWorkspaceDto {
   ownerEmployeeId?: string;
   leadIntakeEmployeeId?: string;
   leadSources: string[];
+  serviceTypes?: string[];
 }
 
 export interface AuthSessionResponse {
@@ -69,28 +71,38 @@ export function mapBackendWorkspace(dto: BackendWorkspaceDto): Workspace {
     timeZone: dto.timeZone,
     ownerEmployeeId: dto.ownerEmployeeId ?? '',
     leadSources: dto.leadSources,
+    serviceTypes: dto.serviceTypes ?? [],
   };
 }
 
 export const authApi = {
-  login: (payload: { email: string; password: string }) =>
-    apiClient.post<AuthSessionResponse>('/api/auth/login', payload, {
+  login: (payload: { email: string; password: string }) => {
+    resetLogoutState();
+    return apiClient.post<AuthSessionResponse>('/api/auth/login', payload, {
       skipAuthRedirect: true,
-    }),
+    });
+  },
 
   signup: (payload: {
     companyName: string;
     fullName: string;
     email: string;
     password: string;
-  }) =>
-    apiClient.post<AuthSessionResponse>('/api/auth/signup', payload, {
+  }) => {
+    resetLogoutState();
+    return apiClient.post<AuthSessionResponse>('/api/auth/signup', payload, {
+      skipAuthRedirect: true,
+    });
+  },
+
+  logout: () =>
+    apiClient.post<{ loggedOut: boolean }>('/api/auth/logout', undefined, {
       skipAuthRedirect: true,
     }),
 
-  logout: () => apiClient.post<{ loggedOut: boolean }>('/api/auth/logout'),
-
-  me: () => apiClient.get<AuthSessionResponse>('/api/auth/me'),
+  me: (signal?: AbortSignal) => {
+    return apiClient.get<AuthSessionResponse>('/api/auth/me', { signal });
+  },
 
   activate: (payload: { token: string; password: string }) =>
     apiClient.post<{ activated: boolean }>('/api/auth/activate', payload, {

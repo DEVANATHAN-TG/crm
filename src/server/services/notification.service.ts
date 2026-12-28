@@ -24,6 +24,7 @@ const PREFERENCE_KEY_MAP: Record<NotificationType, keyof INotificationPreference
   LeadAlert: "leadAlerts",
   TaskReminder: "taskReminders",
   DealUpdate: "dealUpdates",
+  CapaUpdate: "capaAlerts",
   SystemAnnouncement: "systemAnnouncements",
 };
 

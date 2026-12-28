@@ -40,10 +40,11 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# markdown files (except README.md)
+# markdown files and QA reports
 *.md
-!README.md
-!readme.md
+/qa-report-2/
+/qa-report-3/
+/scripts/
 
 # package files
 package.json

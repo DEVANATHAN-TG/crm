@@ -40,7 +40,7 @@ function ActivateForm() {
     try {
       await authApi.activate({ token: tokenFromUrl, password });
       setSuccess(true);
-      setTimeout(() => router.push('/login'), 1500);
+      setTimeout(() => router.push('/login?reason=activated'), 1200);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);

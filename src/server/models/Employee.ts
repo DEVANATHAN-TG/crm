@@ -5,6 +5,7 @@ export interface INotificationPreferences {
   taskReminders: boolean;
   dealUpdates: boolean;
   systemAnnouncements: boolean;
+  capaAlerts: boolean;
 }
 
 export interface IEmployee {
@@ -34,6 +35,7 @@ const NotificationPreferencesSchema = new Schema<INotificationPreferences>(
     taskReminders: { type: Boolean, default: true },
     dealUpdates: { type: Boolean, default: true },
     systemAnnouncements: { type: Boolean, default: true },
+    capaAlerts: { type: Boolean, default: true },
   },
   { _id: false }
 );
@@ -76,6 +78,7 @@ const EmployeeSchema = new Schema<IEmployeeDocument>(
         taskReminders: true,
         dealUpdates: true,
         systemAnnouncements: true,
+        capaAlerts: true,
       }),
     },
     isWorkspaceOwner: {

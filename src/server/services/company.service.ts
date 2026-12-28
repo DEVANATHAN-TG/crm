@@ -11,13 +11,15 @@ import {
   ICompanyDocument,
   Task,
 } from "@/server/models";
-import { buildScopeFilter, requireAction } from "@/server/rbac";
+import {
+  buildScopeFilter,
+  getScopedRecordOrThrow,
+  requireAction,
+} from "@/server/rbac";
 import { writeAuditLog } from "@/server/utils/audit";
 import { buildDiff } from "@/server/utils/diff";
 import {
   ConflictError,
-  ForbiddenError,
-  NotFoundError,
   ValidationError,
 } from "@/server/utils/errors";
 import { appendCompanyHistory } from "@/server/utils/history";
@@ -56,26 +58,14 @@ async function findScopedCompany(
   ctx: AuthContext,
   companyId: string
 ): Promise<ICompanyDocument> {
-  assertValidObjectId(companyId, "companyId");
-
-  const exists = await Company.findOne({
-    _id: companyId,
-    workspaceId: ctx.workspaceId,
-  });
-  if (!exists) {
-    throw new NotFoundError("Company not found");
-  }
-
-  const scopeFilter = await buildScopeFilter(ctx, "Customers", {
-    ownerField: "createdBy",
-    assignedField: "assignedEmployeeId",
-  });
-  const scoped = await Company.findOne({ ...scopeFilter, _id: companyId });
-  if (!scoped) {
-    throw new ForbiddenError("You do not have permission to access this company");
-  }
-
-  return scoped;
+  return getScopedRecordOrThrow(
+    ctx,
+    "Customers",
+    Company,
+    companyId,
+    { ownerField: "createdBy", assignedField: "assignedEmployeeId" },
+    "Company"
+  );
 }
 
 export async function listCompanies(

@@ -18,6 +18,7 @@ export interface SerializedEmployee {
     taskReminders: boolean;
     dealUpdates: boolean;
     systemAnnouncements: boolean;
+    capaAlerts: boolean;
   };
   version: number;
   createdAt: string;
@@ -42,6 +43,7 @@ export interface SerializedWorkspace {
   ownerEmployeeId?: string;
   leadIntakeEmployeeId?: string;
   leadSources: string[];
+  serviceTypes: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -62,6 +64,7 @@ export function serializeEmployee(doc: IEmployeeDocument): SerializedEmployee {
       taskReminders: doc.notificationPreferences.taskReminders,
       dealUpdates: doc.notificationPreferences.dealUpdates,
       systemAnnouncements: doc.notificationPreferences.systemAnnouncements,
+      capaAlerts: doc.notificationPreferences.capaAlerts ?? true,
     },
     version: doc.version,
     createdAt: doc.createdAt.toISOString(),
@@ -93,6 +96,17 @@ export function serializeWorkspace(doc: IWorkspaceDocument): SerializedWorkspace
     ownerEmployeeId: doc.ownerEmployeeId?.toString(),
     leadIntakeEmployeeId: doc.leadIntakeEmployeeId?.toString(),
     leadSources: doc.leadSources,
+    serviceTypes:
+      doc.serviceTypes && doc.serviceTypes.length > 0
+        ? doc.serviceTypes
+        : [
+            "Website Development",
+            "Web Hosting",
+            "Domain & DNS",
+            "Mobile App",
+            "SEO",
+            "Maintenance",
+          ],
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
   };

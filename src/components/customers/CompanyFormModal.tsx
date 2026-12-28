@@ -13,6 +13,7 @@ import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
 import { companiesApi, mapCompanyDto } from '@/lib/api/companies';
 import { ApiError } from '@/lib/api/client';
 import { Button, Input, Select } from '@/components/ui';
+import { Modal } from '@/components/shared/Modal';
 
 interface CompanyFormModalProps {
   isOpen: boolean;
@@ -137,13 +138,14 @@ export function CompanyFormModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={isEditing ? 'Edit Company' : 'Create New Company'}
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel={isEditing ? 'Edit Company' : 'Create New Company'}
+      isSubmitting={isSubmitting}
+      maxWidthClassName="max-w-lg"
+      panelClassName="rounded-[var(--radius-md)] shadow-[var(--shadow-popover)]"
     >
-      <div className="w-full max-w-lg rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
         <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <div>
             <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
@@ -240,7 +242,6 @@ export function CompanyFormModal({
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

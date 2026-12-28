@@ -9,8 +9,9 @@ export type TaskUrgencyBucket =
   | 'Completed';
 
 /**
- * Checks whether an ISO timestamp falls on the current calendar day in the
- * given IANA timezone. Returns `false` when `nowMs` is null to keep SSR deterministic.
+ * Checks whether an ISO timestamp falls in the remaining part of today
+ * (`dueAt >= nowMs` and same calendar day in `timeZone`), keeping Overdue and
+ * Due Today mutually exclusive. Returns `false` when `nowMs` is null.
  */
 export function isDueToday(
   dueAt: string,
@@ -20,6 +21,7 @@ export function isDueToday(
   if (nowMs == null) return false;
   const due = new Date(dueAt);
   if (Number.isNaN(due.getTime())) return false;
+  if (due.getTime() < nowMs) return false;
   const now = new Date(nowMs);
 
   try {

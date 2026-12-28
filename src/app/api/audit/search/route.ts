@@ -11,6 +11,8 @@ const VALID_ENTITY_TYPES: readonly AuditEntityType[] = [
   "Employee",
   "Company",
   "Deal",
+  "Issue",
+  "Capa",
 ];
 
 export const GET = withAuth(async (req, _context, auth) => {
@@ -22,7 +24,9 @@ export const GET = withAuth(async (req, _context, auth) => {
     !entityType ||
     !VALID_ENTITY_TYPES.includes(entityType as AuditEntityType)
   ) {
-    throw new ValidationError("entityType must be Lead, Employee, Company, or Deal");
+    throw new ValidationError(
+      "entityType must be Lead, Employee, Company, Deal, Issue, or Capa"
+    );
   }
 
   const results = await searchAuditEntities(

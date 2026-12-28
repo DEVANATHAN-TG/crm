@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SESSION_COOKIE_NAME, verifyToken } from "@/server/auth/session";
+import { SESSION_COOKIE_NAME, verifyTokenDetailed } from "@/server/auth/session";
 import { SerializedPermissions, serializePermissions } from "@/server/auth/serializers";
 import { AuthAccount, Employee, UserPermission } from "@/server/models";
 import { UnauthorizedError } from "@/server/utils/errors";
@@ -24,12 +24,16 @@ export function withAuth<TParams = Record<string, string>>(
   return apiHandler<TParams>(async (req, context) => {
     const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
     if (!token) {
-      throw new UnauthorizedError("Authentication required");
+      throw new UnauthorizedError("Authentication required", "SESSION_EXPIRED");
     }
 
-    const payload = await verifyToken(token);
+    const { payload, expired } = await verifyTokenDetailed(token);
     if (!payload) {
-      throw new UnauthorizedError("Invalid or expired session");
+      throw new UnauthorizedError(
+        expired ? "Session expired" : "Invalid session",
+        expired ? "SESSION_EXPIRED" : "SESSION_REVOKED",
+        true
+      );
     }
 
     const authAccount = await AuthAccount.findOne({
@@ -42,7 +46,11 @@ export function withAuth<TParams = Record<string, string>>(
       authAccount.accountStatus !== "Active" ||
       authAccount.sessionVersion !== payload.sessionVersion
     ) {
-      throw new UnauthorizedError("Session is no longer valid");
+      throw new UnauthorizedError(
+        "Session is no longer valid",
+        "SESSION_REVOKED",
+        true
+      );
     }
 
     const [employee, userPermission] = await Promise.all([
@@ -58,7 +66,11 @@ export function withAuth<TParams = Record<string, string>>(
     ]);
 
     if (!employee || !userPermission) {
-      throw new UnauthorizedError("Account permissions could not be resolved");
+      throw new UnauthorizedError(
+        "Account permissions could not be resolved",
+        "SESSION_REVOKED",
+        true
+      );
     }
 
     const auth: AuthContext = {

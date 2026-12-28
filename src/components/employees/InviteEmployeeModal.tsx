@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button, Input, Select } from '@/components/ui';
+import { Modal } from '@/components/shared/Modal';
 import { Employee } from '@/types/crm';
 import { useAppSelector } from '@/store/hooks';
 import {
@@ -21,6 +22,7 @@ import {
 import { employeesApi, mapListItemToFrontend } from '@/lib/api/employees';
 import { ApiError } from '@/lib/api/client';
 import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
+import { formatDateTime } from '@/lib/formatters';
 
 interface InviteEmployeeModalProps {
   isOpen: boolean;
@@ -33,12 +35,16 @@ export function InviteEmployeeModal({
   onClose,
   onInvited,
 }: InviteEmployeeModalProps) {
+  const workspace = useAppSelector((s) => s.workspace.workspace);
   const permissions = useAppSelector(selectCurrentPermissions);
   const { employees: employeeOptions } = useEmployeeOptions();
 
   const canCreate =
     hasAction(permissions, 'Employees', 'Create') ||
     hasAuthority(permissions, 'Create Employee Accounts');
+  const canProvisionLogin =
+    hasAuthority(permissions, 'Create Employee Accounts') ||
+    hasAuthority(permissions, 'Manage Login Accounts');
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -51,7 +57,10 @@ export function InviteEmployeeModal({
   const [inviteResult, setInviteResult] = useState<{
     employee: Employee;
     activateUrl?: string;
+    expiresAt?: string;
+    provisionError?: string;
   } | null>(null);
+  const [isRetryingProvision, setIsRetryingProvision] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
 
   const activeManagers = useMemo(
@@ -109,20 +118,26 @@ export function InviteEmployeeModal({
       });
 
       let activateUrl: string | undefined;
-      try {
-        const loginRes = await employeesApi.createLoginAccount(
-          createdDto.id,
-          'Create'
-        );
-        activateUrl = loginRes.activateUrl;
-      } catch (loginErr) {
-        if (!(loginErr instanceof ApiError && loginErr.status === 403)) {
-          throw loginErr;
+      let expiresAt: string | undefined;
+      let provisionError: string | undefined;
+      if (canProvisionLogin) {
+        try {
+          const loginRes = await employeesApi.createLoginAccount(
+            createdDto.id,
+            'Create'
+          );
+          activateUrl = loginRes.activateUrl;
+          expiresAt = loginRes.expiresAt;
+        } catch (loginErr) {
+          provisionError =
+            loginErr instanceof ApiError
+              ? loginErr.message
+              : 'Failed to generate activation link.';
         }
       }
 
       const mapped = mapListItemToFrontend(createdDto).employee;
-      setInviteResult({ employee: mapped, activateUrl });
+      setInviteResult({ employee: mapped, activateUrl, expiresAt, provisionError });
       onInvited?.(mapped);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -135,9 +150,42 @@ export function InviteEmployeeModal({
     }
   };
 
+  const handleRetryProvision = async () => {
+    if (!inviteResult) return;
+    setIsRetryingProvision(true);
+    try {
+      const loginRes = await employeesApi.createLoginAccount(
+        inviteResult.employee.id,
+        'Create'
+      );
+      setInviteResult({
+        ...inviteResult,
+        activateUrl: loginRes.activateUrl,
+        expiresAt: loginRes.expiresAt,
+        provisionError: undefined,
+      });
+    } catch (err) {
+      setInviteResult({
+        ...inviteResult,
+        provisionError:
+          err instanceof ApiError
+            ? err.message
+            : 'Failed to generate activation link.',
+      });
+    } finally {
+      setIsRetryingProvision(false);
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4">
-      <div className="w-full max-w-lg rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+    <Modal
+      isOpen={isOpen}
+      onClose={handleClose}
+      ariaLabel="Invite Employee"
+      isSubmitting={isSubmitting}
+      maxWidthClassName="max-w-lg"
+      panelClassName="rounded-[var(--radius-md)] shadow-[var(--shadow-popover)]"
+    >
         <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div>
@@ -181,11 +229,7 @@ export function InviteEmployeeModal({
             <div className="flex items-start gap-2.5 rounded-[var(--radius-md)] border border-[var(--status-won)]/30 bg-[var(--status-won)]/10 p-3 text-xs text-[var(--status-won)]">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
               <div>
-                <p className="font-semibold">
-                  {inviteResult.activateUrl
-                    ? 'Employee created & activation link generated'
-                    : 'Invitation sent'}
-                </p>
+                <p className="font-semibold">Employee created</p>
                 <p className="mt-0.5 text-[var(--text-secondary)]">
                   {inviteResult.employee.fullName} ({inviteResult.employee.email}) has
                   been added with zero initial permissions.
@@ -193,15 +237,45 @@ export function InviteEmployeeModal({
               </div>
             </div>
 
+            {inviteResult.provisionError && (
+              <div
+                role="alert"
+                className="flex items-start justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 p-3 text-xs text-[var(--status-lost)]"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{inviteResult.provisionError}</span>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={isRetryingProvision}
+                  onClick={() => void handleRetryProvision()}
+                >
+                  {isRetryingProvision ? 'Retrying...' : 'Retry'}
+                </Button>
+              </div>
+            )}
+
             {inviteResult.activateUrl && (
-              <div>
-                <p className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">
-                  Development Activation Link (copy &amp; share)
-                </p>
-                <div className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-xs">
-                  <span className="truncate font-mono text-[var(--text-primary)]">
-                    {inviteResult.activateUrl}
-                  </span>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="invite-activation-url"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Activation Link (copy &amp; share)
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="invite-activation-url"
+                    name="activationUrl"
+                    type="text"
+                    readOnly
+                    value={inviteResult.activateUrl}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className="h-9 min-w-0 flex-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 font-mono text-xs text-[var(--text-primary)] focus:outline-none"
+                  />
                   <button
                     type="button"
                     onClick={() => {
@@ -209,7 +283,7 @@ export function InviteEmployeeModal({
                       setCopiedUrl(true);
                       setTimeout(() => setCopiedUrl(false), 1500);
                     }}
-                    className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                   >
                     {copiedUrl ? (
                       <>
@@ -224,6 +298,12 @@ export function InviteEmployeeModal({
                     )}
                   </button>
                 </div>
+                {inviteResult.expiresAt && (
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    Expires in 48h (
+                    {formatDateTime(inviteResult.expiresAt, workspace.timeZone)})
+                  </p>
+                )}
               </div>
             )}
 
@@ -254,7 +334,7 @@ export function InviteEmployeeModal({
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="sm:col-span-2">
                 <Input
-                  label="Full Name *"
+                  label="Full Name"
                   type="text"
                   required
                   value={fullName}
@@ -267,7 +347,7 @@ export function InviteEmployeeModal({
               </div>
 
               <Input
-                label="Work Email *"
+                label="Work Email"
                 type="email"
                 required
                 value={email}
@@ -337,7 +417,6 @@ export function InviteEmployeeModal({
             </div>
           </form>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }

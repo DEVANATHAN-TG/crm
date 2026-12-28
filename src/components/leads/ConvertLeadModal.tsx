@@ -14,6 +14,7 @@ import { apiClient, ApiError } from '@/lib/api/client';
 import { ConvertLeadResponse, extractId, leadsApi } from '@/lib/api/leads';
 import { usePipelines } from '@/hooks/usePipelines';
 import { Button, Input, Select } from '@/components/ui';
+import { Modal } from '@/components/shared/Modal';
 
 interface CompanyOption {
   id: string;
@@ -183,13 +184,14 @@ export function ConvertLeadModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Convert Lead"
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel="Convert Lead"
+      isSubmitting={isSubmitting}
+      maxWidthClassName="max-w-2xl"
+      panelClassName="max-h-[90vh] overflow-y-auto rounded-[var(--radius-md)] shadow-[var(--shadow-drawer)]"
     >
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-drawer)]">
         <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--accent-tint)] text-[var(--accent)]">
@@ -328,8 +330,13 @@ export function ConvertLeadModal({
                 <Briefcase className="h-4 w-4 text-[var(--accent)]" />
                 Deal
               </h3>
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] cursor-pointer">
+              <label
+                htmlFor="convert-create-deal"
+                className="inline-flex items-center gap-2 text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+              >
                 <input
+                  id="convert-create-deal"
+                  name="createDeal"
                   type="checkbox"
                   checked={createDeal}
                   onChange={(e) => setCreateDeal(e.target.checked)}
@@ -402,7 +409,6 @@ export function ConvertLeadModal({
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

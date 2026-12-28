@@ -10,14 +10,12 @@ import {
   Menu,
   Search,
   Shield,
+  ShieldAlert,
   Target,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
-import { logout } from '@/store/slices/authSlice';
-import { clearPermissions } from '@/store/slices/permissionSlice';
-import { clearWorkspace } from '@/store/slices/workspaceSlice';
-import { clearEmployees } from '@/store/slices/employeeSlice';
 import { setMobileSidebarOpen } from '@/store/slices/uiSlice';
 import {
   VISIBILITY_SCOPE_LABELS,
@@ -25,7 +23,7 @@ import {
   selectCurrentUser,
 } from '@/store/rbac';
 import { ThemeSwitch } from '@/components/theme/ThemeSwitch';
-import { authApi } from '@/lib/api/auth';
+import { performLogout } from '@/lib/auth/logout';
 import { dashboardApi, GlobalSearchResponse } from '@/lib/api/dashboard';
 import { NotificationBell } from './NotificationBell';
 
@@ -126,16 +124,7 @@ export function Header() {
 
   const handleLogout = async () => {
     setUserMenuOpen(false);
-    try {
-      await authApi.logout();
-    } catch {
-      // Proceed with local sign-out even if the network request fails
-    }
-    dispatch(logout());
-    dispatch(clearPermissions());
-    dispatch(clearWorkspace());
-    dispatch(clearEmployees());
-    router.push('/login');
+    await performLogout({ dispatch });
   };
 
   const initials = currentUser.fullName
@@ -153,7 +142,9 @@ export function Header() {
     searchResults &&
     (searchResults.leads.length > 0 ||
       searchResults.companies.length > 0 ||
-      searchResults.deals.length > 0);
+      searchResults.deals.length > 0 ||
+      (searchResults.issues?.length ?? 0) > 0 ||
+      (searchResults.capas?.length ?? 0) > 0);
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-4 sm:px-6">
@@ -171,6 +162,8 @@ export function Header() {
         <div className="relative w-52 sm:w-72" ref={searchRef}>
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
           <input
+            id="global-search"
+            name="global-search"
             type="text"
             value={searchQuery}
             onFocus={() => {
@@ -292,6 +285,62 @@ export function Header() {
                           className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-[var(--surface-subtle)] cursor-pointer"
                         >
                           <Briefcase className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                          <div className="min-w-0">
+                            <p className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                              {item.label}
+                            </p>
+                            <p className="truncate text-[11px] text-[var(--text-muted)]">
+                              {item.subLabel}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {(searchResults.issues?.length ?? 0) > 0 && (
+                    <div>
+                      <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                        Support Issues
+                      </p>
+                      {searchResults.issues!.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() =>
+                            handleSearchSelect(`/capa/issues/${item.id}`)
+                          }
+                          className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-[var(--surface-subtle)] cursor-pointer"
+                        >
+                          <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                          <div className="min-w-0">
+                            <p className="truncate text-[13px] font-medium text-[var(--text-primary)]">
+                              {item.label}
+                            </p>
+                            <p className="truncate text-[11px] text-[var(--text-muted)]">
+                              {item.subLabel}
+                            </p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {(searchResults.capas?.length ?? 0) > 0 && (
+                    <div>
+                      <p className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                        CAPAs
+                      </p>
+                      {searchResults.capas!.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() =>
+                            handleSearchSelect(`/capa/capas/${item.id}`)
+                          }
+                          className="flex w-full items-center gap-2.5 px-3 py-2 text-left hover:bg-[var(--surface-subtle)] cursor-pointer"
+                        >
+                          <Wrench className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                           <div className="min-w-0">
                             <p className="truncate text-[13px] font-medium text-[var(--text-primary)]">
                               {item.label}

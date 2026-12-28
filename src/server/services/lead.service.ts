@@ -18,14 +18,17 @@ import {
   Task,
   Workspace,
 } from "@/server/models";
-import { buildScopeFilter, requireAction } from "@/server/rbac";
+import {
+  buildScopeFilter,
+  getScopedRecordOrThrow,
+  requireAction,
+} from "@/server/rbac";
 import { createNotification } from "@/server/services/notification.service";
 import { writeAuditLog } from "@/server/utils/audit";
 import { buildDiff } from "@/server/utils/diff";
 import {
   AppError,
   ConflictError,
-  ForbiddenError,
   NotFoundError,
   UnauthorizedError,
   ValidationError,
@@ -236,23 +239,14 @@ async function findScopedLead(
   ctx: AuthContext,
   leadId: string
 ): Promise<ILeadDocument> {
-  assertValidObjectId(leadId, "leadId");
-
-  const exists = await Lead.findOne({ _id: leadId, workspaceId: ctx.workspaceId });
-  if (!exists) {
-    throw new NotFoundError("Lead not found");
-  }
-
-  const scopeFilter = await buildScopeFilter(ctx, "Leads", {
-    ownerField: "createdBy",
-    assignedField: "assignedEmployeeId",
-  });
-  const scoped = await Lead.findOne({ ...scopeFilter, _id: leadId });
-  if (!scoped) {
-    throw new ForbiddenError("You do not have permission to access this lead");
-  }
-
-  return scoped;
+  return getScopedRecordOrThrow(
+    ctx,
+    "Leads",
+    Lead,
+    leadId,
+    { ownerField: "createdBy", assignedField: "assignedEmployeeId" },
+    "Lead"
+  );
 }
 
 export async function getLeadById(ctx: AuthContext, leadId: string) {

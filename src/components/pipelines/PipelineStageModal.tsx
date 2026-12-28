@@ -6,6 +6,7 @@ import { StageCategory } from '@/types/crm';
 import { PipelineStageApiDto } from '@/lib/api/pipelines';
 import { ApiError } from '@/lib/api/client';
 import { Button, Input, Select } from '@/components/ui';
+import { Modal } from '@/components/shared/Modal';
 
 interface PipelineStageModalProps {
   isOpen: boolean;
@@ -83,8 +84,14 @@ export function PipelineStageModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4">
-      <div className="w-full max-w-md rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel={isEditing ? 'Edit Pipeline Stage' : 'Add Pipeline Stage'}
+      isSubmitting={isSaving}
+      maxWidthClassName="max-w-md"
+      panelClassName="rounded-[var(--radius-md)] shadow-[var(--shadow-popover)]"
+    >
         <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
             {isEditing ? 'Edit Pipeline Stage' : 'Add Pipeline Stage'}
@@ -111,7 +118,7 @@ export function PipelineStageModal({
           )}
 
           <Input
-            label="Stage Name *"
+            label="Stage Name"
             type="text"
             required
             value={stageName}
@@ -159,7 +166,6 @@ export function PipelineStageModal({
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

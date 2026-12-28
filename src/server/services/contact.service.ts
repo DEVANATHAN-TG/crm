@@ -8,12 +8,15 @@ import {
   Employee,
   IContactDocument,
 } from "@/server/models";
-import { buildScopeFilter, requireAction } from "@/server/rbac";
+import {
+  buildScopeFilter,
+  getScopedRecordOrThrow,
+  requireAction,
+} from "@/server/rbac";
 import { writeAuditLog } from "@/server/utils/audit";
 import { buildDiff } from "@/server/utils/diff";
 import {
   ConflictError,
-  ForbiddenError,
   NotFoundError,
   ValidationError,
 } from "@/server/utils/errors";
@@ -74,26 +77,14 @@ async function findScopedContact(
   ctx: AuthContext,
   contactId: string
 ): Promise<IContactDocument> {
-  assertValidObjectId(contactId, "contactId");
-
-  const exists = await Contact.findOne({
-    _id: contactId,
-    workspaceId: ctx.workspaceId,
-  });
-  if (!exists) {
-    throw new NotFoundError("Contact not found");
-  }
-
-  const scopeFilter = await buildScopeFilter(ctx, "Customers", {
-    ownerField: "createdBy",
-    assignedField: "assignedEmployeeId",
-  });
-  const scoped = await Contact.findOne({ ...scopeFilter, _id: contactId });
-  if (!scoped) {
-    throw new ForbiddenError("You do not have permission to access this contact");
-  }
-
-  return scoped;
+  return getScopedRecordOrThrow(
+    ctx,
+    "Customers",
+    Contact,
+    contactId,
+    { ownerField: "createdBy", assignedField: "assignedEmployeeId" },
+    "Contact"
+  );
 }
 
 export async function listContacts(

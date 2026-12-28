@@ -34,3 +34,10 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Dev Sample Data (`db:seed`)
+- Dry run (validates & prints planned counts, no writes): `npm run db:seed`
+- Commit 12 months of realistic data (`seed=42` default): `npm run db:seed -- --commit`
+- Custom deterministic seed / reset existing workspace: `npm run db:seed -- --commit --reset --seed=42`
+- Roll back a specific batch: `npm run db:seed -- --rollback=<seedBatchId>`
+- Safe wipe utility: `npm run db:wipe -- --all` (dry run) / `--confirm` (real delete).

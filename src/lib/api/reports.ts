@@ -27,6 +27,8 @@ export interface ReportEnvelope<TRow = Record<string, unknown>, TSummary = Recor
   reportMeta: {
     dateFrom: string;
     dateTo: string;
+    fromUtc?: string;
+    toExclusiveUtc?: string;
     currencyCode: string;
   };
   summary: TSummary;

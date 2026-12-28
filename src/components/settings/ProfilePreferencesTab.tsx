@@ -51,6 +51,12 @@ const PREFERENCE_ITEMS: PreferenceItem[] = [
       'Track pipeline stage progressions, approvals, and Won/Lost deal outcomes.',
   },
   {
+    key: 'capaAlerts',
+    label: 'CR & CAPA Updates',
+    description:
+      'Receive alerts for client issues, change requests, and CAPA actions.',
+  },
+  {
     key: 'systemAnnouncements',
     label: 'System Announcements',
     description:

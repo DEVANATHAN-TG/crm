@@ -91,6 +91,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             <input
               ref={ref}
               id={fieldId}
+              name={props.name ?? fieldId}
               required={required}
               aria-invalid={Boolean(error) || undefined}
               aria-describedby={describedBy}
@@ -129,6 +130,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
           <textarea
             ref={ref}
             id={fieldId}
+            name={props.name ?? fieldId}
             rows={rows}
             required={required}
             aria-invalid={Boolean(error) || undefined}
@@ -188,6 +190,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(
           <select
             ref={ref}
             id={fieldId}
+            name={props.name ?? fieldId}
             required={required}
             aria-invalid={Boolean(error) || undefined}
             aria-describedby={describedBy}

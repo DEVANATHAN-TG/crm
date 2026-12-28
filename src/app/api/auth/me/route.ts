@@ -2,7 +2,7 @@ import { serializeEmployee, serializeWorkspace } from "@/server/auth/serializers
 import { withAuth } from "@/server/auth/withAuth";
 import { Employee, Workspace } from "@/server/models";
 import { ok } from "@/server/utils/apiResponse";
-import { NotFoundError } from "@/server/utils/errors";
+import { UnauthorizedError } from "@/server/utils/errors";
 
 export const GET = withAuth(async (_req, _context, auth) => {
   const [employee, workspace] = await Promise.all([
@@ -15,7 +15,11 @@ export const GET = withAuth(async (_req, _context, auth) => {
   ]);
 
   if (!employee || !workspace) {
-    throw new NotFoundError("Session workspace or employee not found");
+    throw new UnauthorizedError(
+      "Session workspace or employee not found",
+      "SESSION_REVOKED",
+      true
+    );
   }
 
   return ok({

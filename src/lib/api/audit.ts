@@ -1,12 +1,23 @@
 import { apiClient, PaginationMeta } from '@/lib/api/client';
+import type {
+  AuditEntityType,
+  AuditSearchEntity,
+  ExplorerActor,
+  ExplorerEvent,
+  ExplorerResponse,
+} from '@/types/audit';
 
-export type AuditEntityType = 'Lead' | 'Employee' | 'Company' | 'Deal';
+export type {
+  AuditEntityType,
+  AuditSearchEntity,
+  ExplorerActor,
+  ExplorerEvent,
+  ExplorerResponse,
+};
 
-export interface AuditActorDto {
-  id: string;
-  fullName?: string;
-  email?: string;
-}
+export type AuditActorDto = ExplorerActor;
+export type AuditSearchEntityDto = AuditSearchEntity;
+export type AuditExplorerEventDto = ExplorerEvent;
 
 export interface AuditLogDto {
   _id?: string;
@@ -20,23 +31,6 @@ export interface AuditLogDto {
   previousValue?: unknown;
   newValue?: unknown;
   createdAt: string;
-}
-
-export interface AuditSearchEntityDto {
-  id: string;
-  label: string;
-  subLabel?: string;
-}
-
-export interface AuditExplorerEventDto {
-  source: string;
-  action: string;
-  actor?: AuditActorDto | string;
-  relatedIds?: Record<string, string>;
-  previousValue?: unknown;
-  newValue?: unknown;
-  summary?: string;
-  at: string;
 }
 
 export interface ListAuditLogsParams {
@@ -76,17 +70,27 @@ export const auditApi = {
     };
   },
 
-  searchEntities: (entityType: AuditEntityType, q: string) =>
-    apiClient.get<AuditSearchEntityDto[]>(
+  searchEntities: (
+    entityType: AuditEntityType,
+    q: string,
+    signal?: AbortSignal
+  ) =>
+    apiClient.get<AuditSearchEntity[]>(
       `/api/audit/search?entityType=${encodeURIComponent(
         entityType
-      )}&q=${encodeURIComponent(q)}`
+      )}&q=${encodeURIComponent(q)}`,
+      { signal }
     ),
 
-  getExplorer: (entityType: AuditEntityType, entityId: string) =>
-    apiClient.get<AuditExplorerEventDto[]>(
+  getExplorer: (
+    entityType: AuditEntityType,
+    entityId: string,
+    signal?: AbortSignal
+  ) =>
+    apiClient.get<ExplorerResponse>(
       `/api/audit/explorer?entityType=${encodeURIComponent(
         entityType
-      )}&entityId=${encodeURIComponent(entityId)}`
+      )}&entityId=${encodeURIComponent(entityId)}`,
+      { signal }
     ),
 };

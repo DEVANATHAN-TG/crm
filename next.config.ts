@@ -1,8 +1,16 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  cacheComponents: true,
-  partialPrefetching: true,
+  serverExternalPackages: ["exceljs", "pdfkit"],
+  experimental: {
+    optimizePackageImports: [
+      "lucide-react",
+      "recharts",
+      "@dnd-kit/core",
+      "@dnd-kit/sortable",
+      "@reduxjs/toolkit",
+    ],
+  },
   turbopack: {
     rules: {
       "*.css": {

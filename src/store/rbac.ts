@@ -1,3 +1,4 @@
+import { createSelector } from '@reduxjs/toolkit';
 import {
   ActionPermission,
   AuthAccount,
@@ -261,23 +262,52 @@ export function selectAvailableEmployees(state: RbacSliceRoot): Employee[] {
   );
 }
 
-export function selectCurrentUser(state: RbacSliceRoot): Employee {
-  return (
-    state.employees.employees.find(
-      (e) => e.id === state.auth.activeEmployeeId
-    ) ?? state.employees.employees[0]
-  );
+const EMPTY_EMPLOYEE: Employee = {
+  id: '',
+  workspaceId: '',
+  fullName: '',
+  email: '',
+  accountStatus: 'Pending',
+  isArchived: false,
+  notificationPreferences: {
+    leadAlerts: true,
+    taskReminders: true,
+    dealUpdates: true,
+    systemAnnouncements: true,
+    capaAlerts: true,
+  },
+  createdAt: '',
+};
+
+const emptyPermissionsCache = new Map<string, UserPermissions>();
+
+function getCachedEmptyPermissions(employeeId: string): UserPermissions {
+  const key = employeeId || '__anonymous__';
+  const existing = emptyPermissionsCache.get(key);
+  if (existing) return existing;
+  const created = buildEmptyZeroInheritancePermissions(employeeId);
+  emptyPermissionsCache.set(key, created);
+  return created;
 }
 
-export function selectCurrentAuthAccount(
-  state: RbacSliceRoot
-): AuthAccount | null {
-  const currentUser = selectCurrentUser(state);
-  return (
-    state.employees.authAccounts.find((a) => a.employeeId === currentUser.id) ??
-    null
-  );
-}
+export const selectCurrentUser = createSelector(
+  [
+    (state: RbacSliceRoot) => state.employees.employees,
+    (state: RbacSliceRoot) => state.auth.activeEmployeeId,
+  ],
+  (employees, activeEmployeeId): Employee =>
+    employees.find((e) => e.id === activeEmployeeId) ??
+    employees[0] ??
+    EMPTY_EMPLOYEE
+);
+
+export const selectCurrentAuthAccount = createSelector(
+  [selectCurrentUser, (state: RbacSliceRoot) => state.employees.authAccounts],
+  (currentUser, authAccounts): AuthAccount | null => {
+    if (!currentUser.id) return null;
+    return authAccounts.find((a) => a.employeeId === currentUser.id) ?? null;
+  }
+);
 
 export function selectEmployeePermissions(
   state: RbacSliceRoot,
@@ -285,14 +315,17 @@ export function selectEmployeePermissions(
 ): UserPermissions {
   return (
     state.permissions.userPermissionsMap[employeeId] ??
-    buildEmptyZeroInheritancePermissions(employeeId)
+    getCachedEmptyPermissions(employeeId)
   );
 }
 
-export function selectCurrentPermissions(
-  state: RbacSliceRoot
-): UserPermissions {
-  const currentUser = selectCurrentUser(state);
-  return selectEmployeePermissions(state, currentUser.id);
-}
+export const selectCurrentPermissions = createSelector(
+  [
+    selectCurrentUser,
+    (state: RbacSliceRoot) => state.permissions.userPermissionsMap,
+  ],
+  (currentUser, userPermissionsMap): UserPermissions =>
+    userPermissionsMap[currentUser.id] ??
+    getCachedEmptyPermissions(currentUser.id)
+);
 

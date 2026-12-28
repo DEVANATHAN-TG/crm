@@ -4,14 +4,49 @@ import { useCallback, useEffect, useState } from 'react';
 import { PipelineApiDto, pipelinesApi } from '@/lib/api/pipelines';
 import { ApiError } from '@/lib/api/client';
 
+let cachedPipelines: PipelineApiDto[] | null = null;
+let inFlightPromise: Promise<PipelineApiDto[]> | null = null;
+
+export function clearPipelinesCache(): void {
+  cachedPipelines = null;
+  inFlightPromise = null;
+}
+
+async function fetchPipelines(forceRefresh = false): Promise<PipelineApiDto[]> {
+  if (!forceRefresh && cachedPipelines) {
+    return cachedPipelines;
+  }
+  if (!forceRefresh && inFlightPromise) {
+    return inFlightPromise;
+  }
+
+  const promise = pipelinesApi
+    .listPipelines()
+    .then((data) => {
+      cachedPipelines = data;
+      return data;
+    })
+    .finally(() => {
+      if (inFlightPromise === promise) {
+        inFlightPromise = null;
+      }
+    });
+
+  inFlightPromise = promise;
+  return promise;
+}
+
 export function usePipelines() {
-  const [pipelines, setPipelines] = useState<PipelineApiDto[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [pipelines, setPipelines] = useState<PipelineApiDto[]>(
+    () => cachedPipelines ?? []
+  );
+  const [isLoading, setIsLoading] = useState(() => cachedPipelines === null);
   const [error, setError] = useState<string | null>(null);
   const [isForbidden, setIsForbidden] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
 
   const reload = useCallback(() => {
+    clearPipelinesCache();
     setIsLoading(true);
     setError(null);
     setIsForbidden(false);
@@ -21,8 +56,7 @@ export function usePipelines() {
   useEffect(() => {
     let active = true;
 
-    pipelinesApi
-      .listPipelines()
+    fetchPipelines(reloadTick > 0)
       .then((data) => {
         if (!active) return;
         setPipelines(data);
@@ -31,6 +65,7 @@ export function usePipelines() {
       })
       .catch((err) => {
         if (!active) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
         if (err instanceof ApiError) {
           if (err.status === 403) {
             setIsForbidden(true);

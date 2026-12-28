@@ -48,6 +48,9 @@ import { Pagination } from '@/components/shared/Pagination';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { CompanyFormModal } from '@/components/customers/CompanyFormModal';
 import { ContactFormModal } from '@/components/customers/ContactFormModal';
+import { ArchiveConfirmModal } from '@/components/shared/ArchiveConfirmModal';
+import { MutationBanner } from '@/components/shared/MutationBanner';
+import { useMutationFeedback } from '@/hooks/useMutationFeedback';
 
 function CustomersDirectoryContent() {
   const router = useRouter();
@@ -81,6 +84,13 @@ function CustomersDirectoryContent() {
   const [editingCompany, setEditingCompany] = useState<CompanyWithMeta | null>(null);
   const [contactModalOpen, setContactModalOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<ContactWithVersion | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<
+    | { kind: 'company'; record: Company }
+    | { kind: 'contact'; record: Contact }
+    | null
+  >(null);
+  const { bannerError, clearBannerError, reportError, reportSuccess } =
+    useMutationFeedback();
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -158,55 +168,43 @@ function CustomersDirectoryContent() {
     [employeeOptions]
   );
 
-  const handleArchiveCompany = async (company: Company) => {
+  const handleConfirmArchive = async () => {
+    if (!archiveTarget) return;
     try {
-      if (company.isArchived) {
-        await companiesApi.restoreCompany(company.id);
-        toast({ title: `Restored "${company.companyName}"`, variant: 'success' });
+      if (archiveTarget.kind === 'company') {
+        const company = archiveTarget.record;
+        if (company.isArchived) {
+          await companiesApi.restoreCompany(company.id);
+          reportSuccess(`Restored "${company.companyName}"`);
+        } else {
+          await companiesApi.archiveCompany(company.id);
+          reportSuccess(`Archived "${company.companyName}"`);
+        }
       } else {
-        await companiesApi.archiveCompany(company.id);
-        toast({ title: `Archived "${company.companyName}"`, variant: 'success' });
+        const contact = archiveTarget.record;
+        if (contact.isArchived) {
+          await contactsApi.restoreContact(contact.id);
+          reportSuccess(`Restored "${contact.fullName}"`);
+        } else {
+          await contactsApi.archiveContact(contact.id);
+          reportSuccess(`Archived "${contact.fullName}"`);
+        }
       }
+      setArchiveTarget(null);
       reload();
     } catch (err) {
-      toast({
-        title: 'Action blocked',
-        description: err instanceof ApiError ? err.message : 'Operation failed.',
-        variant: 'error',
-      });
-    }
-  };
-
-  const handleArchiveContact = async (contact: Contact) => {
-    try {
-      if (contact.isArchived) {
-        await contactsApi.restoreContact(contact.id);
-        toast({ title: `Restored "${contact.fullName}"`, variant: 'success' });
-      } else {
-        await contactsApi.archiveContact(contact.id);
-        toast({ title: `Archived "${contact.fullName}"`, variant: 'success' });
-      }
-      reload();
-    } catch (err) {
-      toast({
-        title: 'Action blocked',
-        description: err instanceof ApiError ? err.message : 'Operation failed.',
-        variant: 'error',
-      });
+      setArchiveTarget(null);
+      reportError(err, 'Operation failed.', 'Action blocked');
     }
   };
 
   const handleSetPrimary = async (contact: Contact) => {
     try {
       await contactsApi.setPrimaryContact(contact.id);
-      toast({ title: `${contact.fullName} set as primary`, variant: 'success' });
+      reportSuccess(`${contact.fullName} set as primary`);
       reload();
     } catch (err) {
-      toast({
-        title: 'Action failed',
-        description: err instanceof ApiError ? err.message : 'Failed to update primary contact.',
-        variant: 'error',
-      });
+      reportError(err, 'Failed to update primary contact.', 'Action failed');
     }
   };
 
@@ -305,7 +303,9 @@ function CustomersDirectoryContent() {
               else if (item.id === 'edit') {
                 setEditingCompany(row);
                 setCompanyModalOpen(true);
-              } else if (item.id === 'archive') void handleArchiveCompany(row.company);
+              } else if (item.id === 'archive') {
+                setArchiveTarget({ kind: 'company', record: row.company });
+              }
             }}
           />
         );
@@ -399,7 +399,7 @@ function CustomersDirectoryContent() {
                 setEditingContact(row);
                 setContactModalOpen(true);
               } else if (item.id === 'archive') {
-                void handleArchiveContact(row.contact);
+                setArchiveTarget({ kind: 'contact', record: row.contact });
               }
             }}
           />
@@ -484,6 +484,8 @@ function CustomersDirectoryContent() {
           </div>
         }
       />
+
+      <MutationBanner message={bannerError} onDismiss={clearBannerError} />
 
       {error && (
         <div
@@ -626,6 +628,20 @@ function CustomersDirectoryContent() {
             });
             reload();
           }}
+        />
+      )}
+      {archiveTarget && (
+        <ArchiveConfirmModal
+          isOpen={Boolean(archiveTarget)}
+          onClose={() => setArchiveTarget(null)}
+          onConfirm={handleConfirmArchive}
+          entityType={archiveTarget.kind === 'company' ? 'Company' : 'Contact'}
+          entityName={
+            archiveTarget.kind === 'company'
+              ? archiveTarget.record.companyName
+              : archiveTarget.record.fullName
+          }
+          isCurrentlyArchived={archiveTarget.record.isArchived}
         />
       )}
     </div>

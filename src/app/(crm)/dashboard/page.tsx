@@ -15,6 +15,7 @@ import {
   RefreshCw,
   ShieldAlert,
 } from 'lucide-react';
+import { DashboardCapaWidget } from '@/components/capa/DashboardCapaWidget';
 import {
   Area,
   AreaChart,
@@ -35,6 +36,7 @@ import {
   getScope,
   hasAction,
   selectCurrentPermissions,
+  selectCurrentUser,
   VISIBILITY_SCOPE_LABELS,
   VISIBILITY_SCOPE_ORDER,
 } from '@/store/rbac';
@@ -43,6 +45,9 @@ import { usePipelines } from '@/hooks/usePipelines';
 import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
 import { ApiError } from '@/lib/api/client';
 import { dashboardApi, DashboardResponse } from '@/lib/api/dashboard';
+import { employeesApi, flattenHierarchyNodes } from '@/lib/api/employees';
+import { useDateRangeFilter } from '@/hooks/useDateRangeFilter';
+import { formatChangeSummary } from '@/lib/auditSummary';
 import { fromBackendTaskStatus } from '@/lib/api/tasks';
 import {
   formatCurrency,
@@ -51,6 +56,7 @@ import {
 } from '@/lib/formatters';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Button, StatusDot } from '@/components/ui';
+import { EmployeePerformanceWidget } from '@/components/dashboard/EmployeePerformanceWidget';
 
 const PIE_COLORS = [
   'var(--chart-1)',
@@ -72,14 +78,12 @@ const TOOLTIP_STYLE: React.CSSProperties = {
 
 const emptySubscribe = () => () => {};
 
-function getDefaultDateRange(now: Date): { dateFrom: string; dateTo: string } {
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return { dateFrom: `${y}-${m}-01`, dateTo: `${y}-${m}-${d}` };
-}
-
-function describeActivity(kind: string, item: Record<string, unknown>): {
+function describeActivity(
+  kind: string,
+  item: Record<string, unknown>,
+  currencyCode?: string,
+  timeZone?: string
+): {
   title: string;
   subtitle: string;
 } {
@@ -101,12 +105,13 @@ function describeActivity(kind: string, item: Record<string, unknown>): {
       : 'Deal';
   return {
     title: `${entityLabel} · ${actionType}`,
-    subtitle:
-      typeof item.newValue === 'string'
-        ? item.newValue
-        : item.newValue != null
-        ? JSON.stringify(item.newValue)
-        : '',
+    subtitle: formatChangeSummary({
+      actionType,
+      previousValue: item.previousValue,
+      newValue: item.newValue,
+      currencyCode,
+      timeZone,
+    }),
   };
 }
 
@@ -117,9 +122,12 @@ export default function DashboardPage() {
     () => false
   );
 
+  const isAuthenticated = useAppSelector((s) => s.auth.isAuthenticated);
   const workspace = useAppSelector((s) => s.workspace.workspace);
+  const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
   const canViewDashboard = hasAction(permissions, 'Dashboard', 'View');
+  const canViewEmployees = hasAction(permissions, 'Employees', 'View');
   const maxAllowedScope = getScope(permissions, 'Dashboard');
 
   const allowedScopes = useMemo(() => {
@@ -133,16 +141,21 @@ export default function DashboardPage() {
   const { employees } = useEmployeeOptions();
 
   const [now, setNow] = useState<number | null>(null);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const {
+    draftFrom: draftDateFrom,
+    draftTo: draftDateTo,
+    appliedFrom: appliedDateFrom,
+    appliedTo: appliedDateTo,
+    validationError: dateRangeError,
+    setFrom: setDraftFrom,
+    setTo: setDraftTo,
+    apply: applyDateRange,
+    reset: resetDateRange,
+  } = useDateRangeFilter(workspace.timeZone);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => {
-      const current = new Date();
-      setNow(current.getTime());
-      const range = getDefaultDateRange(current);
-      setDateFrom((prev) => prev || range.dateFrom);
-      setDateTo((prev) => prev || range.dateTo);
+      setNow(Date.now());
     });
     return () => cancelAnimationFrame(id);
   }, []);
@@ -154,12 +167,89 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [isForbidden, setIsForbidden] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
+  const [directReportIds, setDirectReportIds] = useState<string[]>([]);
+  const [subordinateIds, setSubordinateIds] = useState<string[]>([]);
 
   const effectiveScope: VisibilityScope = allowedScopes.includes(viewScope)
     ? viewScope
     : maxAllowedScope;
+
+  useEffect(() => {
+    if (
+      !isAuthenticated ||
+      !canViewEmployees ||
+      (effectiveScope !== 'DirectReports' &&
+        effectiveScope !== 'SubordinateHierarchy')
+    ) {
+      return;
+    }
+    let active = true;
+    employeesApi
+      .getHierarchy()
+      .then((res) => {
+        if (!active) return;
+        const flat = flattenHierarchyNodes(res.nodes);
+        const direct = flat.reportingHierarchy
+          .filter((h) => h.supervisorEmployeeId === currentUser.id)
+          .map((h) => h.employeeId);
+        const subs: string[] = [];
+        const queue = [...direct];
+        const visited = new Set<string>(direct);
+        while (queue.length > 0) {
+          const id = queue.shift()!;
+          subs.push(id);
+          for (const edge of flat.reportingHierarchy) {
+            if (edge.supervisorEmployeeId === id && !visited.has(edge.employeeId)) {
+              visited.add(edge.employeeId);
+              queue.push(edge.employeeId);
+            }
+          }
+        }
+        setDirectReportIds(direct);
+        setSubordinateIds(subs);
+      })
+      .catch(() => {
+        // Fallback silently if hierarchy cannot be loaded
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, canViewEmployees, effectiveScope, currentUser.id]);
+
+  const isSingleUserScope =
+    effectiveScope === 'OwnRecords' || effectiveScope === 'AssignedRecords';
+
+  const validEmployees = useMemo(() => {
+    if (isSingleUserScope) {
+      return currentUser.id ? [currentUser] : [];
+    }
+    if (effectiveScope === 'DirectReports') {
+      const allowed = new Set([currentUser.id, ...directReportIds]);
+      const filtered = employees.filter((e) => allowed.has(e.id));
+      return filtered.length > 0 ? filtered : currentUser.id ? [currentUser] : [];
+    }
+    if (effectiveScope === 'SubordinateHierarchy') {
+      const allowed = new Set([currentUser.id, ...subordinateIds]);
+      const filtered = employees.filter((e) => allowed.has(e.id));
+      return filtered.length > 0 ? filtered : currentUser.id ? [currentUser] : [];
+    }
+    return employees;
+  }, [
+    isSingleUserScope,
+    effectiveScope,
+    currentUser,
+    directReportIds,
+    subordinateIds,
+    employees,
+  ]);
+
+  const effectiveTargetEmployeeId = useMemo(() => {
+    if (!targetEmployeeId || isSingleUserScope) return '';
+    return validEmployees.some((e) => e.id === targetEmployeeId)
+      ? targetEmployeeId
+      : '';
+  }, [targetEmployeeId, isSingleUserScope, validEmployees]);
 
   const activePipelineId = useMemo(() => {
     if (pipelineId && pipelines.some((p) => p.id === pipelineId && p.isActive)) {
@@ -170,68 +260,72 @@ export default function DashboardPage() {
   }, [pipelineId, pipelines]);
 
   useEffect(() => {
-    if (!canViewDashboard) return;
-    let active = true;
+    if (!isAuthenticated || !canViewDashboard || dateRangeError) return;
+    const controller = new AbortController();
 
     dashboardApi
-      .getDashboard({
-        dateFrom: dateFrom || undefined,
-        dateTo: dateTo || undefined,
-        viewScope: effectiveScope,
-        pipelineId: activePipelineId || undefined,
-        targetEmployeeId: targetEmployeeId || undefined,
-      })
+      .getDashboard(
+        {
+          dateFrom: appliedDateFrom || undefined,
+          dateTo: appliedDateTo || undefined,
+          viewScope: effectiveScope,
+          pipelineId: activePipelineId || undefined,
+          targetEmployeeId: effectiveTargetEmployeeId || undefined,
+        },
+        controller.signal
+      )
       .then((res) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setData(res);
         setError(null);
-        setIsForbidden(false);
       })
       .catch((err) => {
-        if (!active) return;
-        if (err instanceof ApiError && err.status === 403) {
-          setIsForbidden(true);
-        } else if (err instanceof ApiError) {
+        if (controller.signal.aborted) return;
+        if (err instanceof ApiError) {
           setError(err.message);
         } else {
           setError('Failed to load dashboard.');
         }
       })
       .finally(() => {
-        if (active) setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [
+    isAuthenticated,
     canViewDashboard,
-    dateFrom,
-    dateTo,
+    appliedDateFrom,
+    appliedDateTo,
+    dateRangeError,
     effectiveScope,
     activePipelineId,
-    targetEmployeeId,
+    effectiveTargetEmployeeId,
     reloadTick,
   ]);
 
   const reload = useCallback(() => {
-    setIsLoading(true);
-    setError(null);
-    setReloadTick((t) => t + 1);
-  }, []);
+    applyDateRange();
+    if (!dateRangeError) {
+      setIsLoading(true);
+      setError(null);
+      setReloadTick((t) => t + 1);
+    }
+  }, [applyDateRange, dateRangeError]);
 
   const handleReset = () => {
-    const nextDefaults = getDefaultDateRange(new Date());
-    setDateFrom(nextDefaults.dateFrom);
-    setDateTo(nextDefaults.dateTo);
+    resetDateRange();
     setViewScope(maxAllowedScope);
     setPipelineId('');
     setTargetEmployeeId('');
     setIsLoading(true);
     setError(null);
+    setReloadTick((t) => t + 1);
   };
 
-  if (!canViewDashboard || isForbidden) {
+  if (!canViewDashboard || allowedScopes.length === 0) {
     return (
       <div className="mx-auto max-w-lg py-16 text-center">
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--status-lost)]/10 text-[var(--status-lost)]">
@@ -293,11 +387,17 @@ export default function DashboardPage() {
           </label>
           <input
             id="dash-from"
+            name="dateFrom"
             type="date"
-            value={dateFrom}
+            value={draftDateFrom}
             onChange={(e) => {
-              setDateFrom(e.target.value);
-              setIsLoading(true);
+              setDraftFrom(e.target.value);
+              if (e.target.value <= draftDateTo) setIsLoading(true);
+            }}
+            onInput={(e) => {
+              const val = e.currentTarget.value;
+              setDraftFrom(val);
+              if (val <= draftDateTo) setIsLoading(true);
             }}
             className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
           />
@@ -312,11 +412,17 @@ export default function DashboardPage() {
           </label>
           <input
             id="dash-to"
+            name="dateTo"
             type="date"
-            value={dateTo}
+            value={draftDateTo}
             onChange={(e) => {
-              setDateTo(e.target.value);
-              setIsLoading(true);
+              setDraftTo(e.target.value);
+              if (draftDateFrom <= e.target.value) setIsLoading(true);
+            }}
+            onInput={(e) => {
+              const val = e.currentTarget.value;
+              setDraftTo(val);
+              if (draftDateFrom <= val) setIsLoading(true);
             }}
             className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
           />
@@ -331,10 +437,18 @@ export default function DashboardPage() {
           </label>
           <select
             id="dash-scope"
+            name="viewScope"
             value={effectiveScope}
             onChange={(e) => {
-              setViewScope(e.target.value as VisibilityScope);
-              setTargetEmployeeId('');
+              const nextScope = e.target.value as VisibilityScope;
+              setViewScope(nextScope);
+              if (
+                nextScope === 'OwnRecords' ||
+                nextScope === 'AssignedRecords'
+              ) {
+                setTargetEmployeeId('');
+              }
+              setError(null);
               setIsLoading(true);
             }}
             className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
@@ -357,6 +471,7 @@ export default function DashboardPage() {
             </label>
             <select
               id="dash-pipeline"
+              name="pipelineId"
               value={activePipelineId}
               onChange={(e) => {
                 setPipelineId(e.target.value);
@@ -375,7 +490,7 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {employees.length > 0 && effectiveScope !== 'OwnRecords' && (
+        {validEmployees.length > 0 && (
           <div className="space-y-1">
             <label
               htmlFor="dash-employee"
@@ -385,28 +500,36 @@ export default function DashboardPage() {
             </label>
             <select
               id="dash-employee"
-              value={targetEmployeeId}
+              name="targetEmployeeId"
+              value={isSingleUserScope ? currentUser.id : effectiveTargetEmployeeId}
+              disabled={isSingleUserScope}
               onChange={(e) => {
                 setTargetEmployeeId(e.target.value);
+                setError(null);
                 setIsLoading(true);
               }}
-              className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+              className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none disabled:cursor-not-allowed disabled:bg-[var(--surface-subtle)] disabled:opacity-70"
             >
-              <option value="">All in Scope</option>
-              {employees.map((emp) => (
+              {!isSingleUserScope && <option value="">All in Scope</option>}
+              {validEmployees.map((emp) => (
                 <option key={emp.id} value={emp.id}>
                   {emp.fullName}
                 </option>
               ))}
             </select>
+            {isSingleUserScope && (
+              <p className="text-[10px] text-[var(--text-muted)]">
+                Switch scope to filter by employee
+              </p>
+            )}
           </div>
         )}
       </div>
 
-      {error && (
+      {(dateRangeError || error) && (
         <div className="flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-4 py-3 text-[13px] text-[var(--status-lost)]">
           <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
+          <span>{dateRangeError || error}</span>
         </div>
       )}
 
@@ -652,6 +775,14 @@ export default function DashboardPage() {
         </div>
       )}
 
+      {/* Employee Performance Widget (hidden when API omits it) */}
+      {data?.employeePerformance !== undefined && (
+        <EmployeePerformanceWidget
+          items={data.employeePerformance}
+          currencyCode={workspace.currencyCode}
+        />
+      )}
+
       {/* Bottom Row: Upcoming Tasks + Recent Activity */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {data?.upcomingTasks !== undefined && (
@@ -735,7 +866,9 @@ export default function DashboardPage() {
                 {data.recentActivities.map((entry, idx) => {
                   const { title, subtitle } = describeActivity(
                     entry.kind,
-                    entry.item
+                    entry.item,
+                    workspace.currencyCode,
+                    workspace.timeZone
                   );
                   return (
                     <div
@@ -767,6 +900,9 @@ export default function DashboardPage() {
           </div>
         )}
       </div>
+
+      {/* CAPA summary widgets (hidden without Capa.View) */}
+      <DashboardCapaWidget />
     </div>
   );
 }

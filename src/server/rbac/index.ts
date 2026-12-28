@@ -13,5 +13,6 @@ export {
 export {
   buildScopeFilter,
   clampScope,
+  getScopedRecordOrThrow,
   type ScopeFields,
 } from "./scopeFilter";

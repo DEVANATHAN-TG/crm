@@ -29,6 +29,7 @@ export const updateEmployeeSchema = z.object({
       taskReminders: z.boolean().optional(),
       dealUpdates: z.boolean().optional(),
       systemAnnouncements: z.boolean().optional(),
+      capaAlerts: z.boolean().optional(),
     })
     .optional(),
   expectedVersion: z.number().int().min(0),

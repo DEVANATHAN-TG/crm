@@ -52,7 +52,14 @@ export async function signToken(payload: SessionPayload): Promise<string> {
     .sign(getJwtSecret());
 }
 
-export async function verifyToken(token: string): Promise<SessionPayload | null> {
+export interface VerifyTokenResult {
+  payload: SessionPayload | null;
+  expired: boolean;
+}
+
+export async function verifyTokenDetailed(
+  token: string
+): Promise<VerifyTokenResult> {
   try {
     const { payload } = await jwtVerify(token, getJwtSecret(), {
       algorithms: ["HS256"],
@@ -63,17 +70,32 @@ export async function verifyToken(token: string): Promise<SessionPayload | null>
       typeof payload.workspaceId !== "string" ||
       typeof payload.sessionVersion !== "number"
     ) {
-      return null;
+      return { payload: null, expired: false };
     }
 
     return {
-      employeeId: payload.employeeId,
-      workspaceId: payload.workspaceId,
-      sessionVersion: payload.sessionVersion,
+      payload: {
+        employeeId: payload.employeeId,
+        workspaceId: payload.workspaceId,
+        sessionVersion: payload.sessionVersion,
+      },
+      expired: false,
     };
-  } catch {
-    return null;
+  } catch (err) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err
+        ? (err as { code?: string }).code
+        : undefined;
+    return {
+      payload: null,
+      expired: code === "ERR_JWT_EXPIRED",
+    };
   }
+}
+
+export async function verifyToken(token: string): Promise<SessionPayload | null> {
+  const { payload } = await verifyTokenDetailed(token);
+  return payload;
 }
 
 export function setSessionCookie(res: NextResponse, token: string): void {

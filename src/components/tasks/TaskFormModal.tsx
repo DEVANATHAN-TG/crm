@@ -26,6 +26,7 @@ import {
   isoToDateTimeLocalInTimeZone,
 } from '@/lib/formatters';
 import { Button, Input, Select, Textarea } from '@/components/ui';
+import { Modal } from '@/components/shared/Modal';
 
 interface TaskFormModalProps {
   isOpen: boolean;
@@ -306,8 +307,14 @@ export function TaskFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4">
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel={initialTask ? 'Edit Task' : 'New Task / Follow-up'}
+      isSubmitting={submitting}
+      maxWidthClassName="max-w-lg"
+      panelClassName="max-h-[90vh] overflow-y-auto rounded-[var(--radius-md)] shadow-[var(--shadow-popover)]"
+    >
         <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <div>
             <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
@@ -337,7 +344,7 @@ export function TaskFormModal({
 
           <div>
             <Input
-              label="Task Title *"
+              label="Task Title"
               required
               value={taskTitle}
               onChange={(e) => setTaskTitle(e.target.value)}
@@ -390,7 +397,7 @@ export function TaskFormModal({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <Input
-                label={`Due Date & Time (${timeZone}) *`}
+                label={`Due Date & Time (${timeZone})`}
                 type="datetime-local"
                 required
                 value={dueLocal}
@@ -513,7 +520,6 @@ export function TaskFormModal({
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

@@ -217,6 +217,8 @@ export default function NotificationsPage() {
         </div>
 
         <select
+          id="notifications-severity-filter"
+          name="severityFilter"
           aria-label="Filter by severity"
           value={severityFilter}
           onChange={(e) => {

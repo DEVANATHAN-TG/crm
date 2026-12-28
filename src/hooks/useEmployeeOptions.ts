@@ -1,34 +1,107 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { employeesApi, mapListItemToFrontend } from '@/lib/api/employees';
+import { EmployeeOptionApiDto, employeesApi } from '@/lib/api/employees';
 import { ApiError } from '@/lib/api/client';
+import { useAppSelector } from '@/store/hooks';
+import { hasAction, selectCurrentPermissions } from '@/store/rbac';
 import { Employee } from '@/types/crm';
 
-export function useEmployeeOptions() {
-  const [employees, setEmployees] = useState<Employee[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+let cachedEmployees: Employee[] | null = null;
+let inFlightPromise: Promise<Employee[]> | null = null;
+
+export function clearEmployeeOptionsCache(): void {
+  cachedEmployees = null;
+  inFlightPromise = null;
+}
+
+function mapOptionToEmployee(opt: EmployeeOptionApiDto): Employee {
+  return {
+    id: opt.id,
+    workspaceId: '',
+    fullName: opt.fullName,
+    email: '',
+    designation: opt.designation,
+    accountStatus: 'Active',
+    isArchived: false,
+    notificationPreferences: {
+      leadAlerts: true,
+      taskReminders: true,
+      dealUpdates: true,
+      systemAnnouncements: true,
+      capaAlerts: true,
+    },
+    createdAt: '',
+  };
+}
+
+async function fetchEmployeeOptions(forceRefresh = false): Promise<Employee[]> {
+  if (!forceRefresh && cachedEmployees) {
+    return cachedEmployees;
+  }
+  if (!forceRefresh && inFlightPromise) {
+    return inFlightPromise;
+  }
+
+  const promise = employeesApi
+    .listOptions({ limit: 100 })
+    .then((items) => {
+      const mapped = items.map(mapOptionToEmployee);
+      cachedEmployees = mapped;
+      return mapped;
+    })
+    .finally(() => {
+      if (inFlightPromise === promise) {
+        inFlightPromise = null;
+      }
+    });
+
+  inFlightPromise = promise;
+  return promise;
+}
+
+export function useEmployeeOptions(enabled = true) {
+  const isAuthenticated = useAppSelector((s) => s.auth.isAuthenticated);
+  const permissions = useAppSelector(selectCurrentPermissions);
+
+  const canFetchOptions =
+    enabled &&
+    isAuthenticated &&
+    (hasAction(permissions, 'Employees', 'View') ||
+      hasAction(permissions, 'Leads', 'Assign') ||
+      hasAction(permissions, 'Customers', 'Assign') ||
+      hasAction(permissions, 'Deals', 'Assign') ||
+      hasAction(permissions, 'Tasks', 'Assign'));
+
+  const [employees, setEmployees] = useState<Employee[]>(
+    () => (canFetchOptions ? cachedEmployees ?? [] : [])
+  );
+  const [isLoading, setIsLoading] = useState(
+    () => canFetchOptions && cachedEmployees === null
+  );
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
 
   const reload = useCallback(() => {
+    clearEmployeeOptionsCache();
     setIsLoading(true);
     setError(null);
     setReloadTick((t) => t + 1);
   }, []);
 
   useEffect(() => {
+    if (!canFetchOptions) return;
     let active = true;
 
-    employeesApi
-      .listEmployees({ isArchived: false, limit: 100 })
-      .then(({ items }) => {
+    fetchEmployeeOptions(reloadTick > 0)
+      .then((mapped) => {
         if (!active) return;
-        setEmployees(items.map((dto) => mapListItemToFrontend(dto).employee));
+        setEmployees(mapped);
         setError(null);
       })
       .catch((err) => {
         if (!active) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
         setError(err instanceof ApiError ? err.message : 'Failed to load employees');
       })
       .finally(() => {
@@ -38,7 +111,12 @@ export function useEmployeeOptions() {
     return () => {
       active = false;
     };
-  }, [reloadTick]);
+  }, [canFetchOptions, reloadTick]);
 
-  return { employees, isLoading, error, reload };
+  return {
+    employees: canFetchOptions ? employees : [],
+    isLoading: canFetchOptions ? isLoading : false,
+    error,
+    reload,
+  };
 }

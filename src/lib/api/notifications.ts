@@ -9,6 +9,7 @@ export interface BackendNotificationDto {
     | 'LeadAlert'
     | 'TaskReminder'
     | 'DealUpdate'
+    | 'CapaUpdate'
     | 'SystemAnnouncement';
   severity: 'Standard' | 'Critical';
   title: string;
@@ -62,8 +63,10 @@ export const notificationsApi = {
     };
   },
 
-  getUnreadCount: () =>
-    apiClient.get<{ unreadCount: number }>('/api/notifications/unread-count'),
+  getUnreadCount: (signal?: AbortSignal) =>
+    apiClient.get<{ unreadCount: number }>('/api/notifications/unread-count', {
+      signal,
+    }),
 
   markRead: (id: string) =>
     apiClient.patch<BackendNotificationDto>(`/api/notifications/${id}/read`, {}),

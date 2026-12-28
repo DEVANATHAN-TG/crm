@@ -18,6 +18,7 @@ export const ALL_MODULES: ModuleKey[] = [
   'Reports',
   'Notifications',
   'Settings',
+  'Capa',
 ];
 
 export const ALL_PERMISSION_ACTIONS: ActionPermission[] = [
@@ -28,21 +29,20 @@ export const ALL_PERMISSION_ACTIONS: ActionPermission[] = [
   'Assign',
   'Export',
   'Configure',
-  'Filter',
-  'Log',
 ];
 
 export const MODULE_APPLICABLE_ACTIONS: Record<ModuleKey, ActionPermission[]> = {
-  Dashboard: ['View', 'Filter'],
-  Leads: ['View', 'Create', 'Edit', 'Delete', 'Configure'],
-  Customers: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Configure'],
-  Deals: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Configure'],
-  Pipelines: ['View', 'Create', 'Edit', 'Delete', 'Configure'],
-  Tasks: ['View', 'Filter'],
-  Employees: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Configure'],
-  Reports: ['View', 'Export', 'Filter'],
+  Dashboard: ['View'],
+  Leads: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Export'],
+  Customers: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Export'],
+  Deals: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Export'],
+  Pipelines: ['View', 'Edit', 'Configure'],
+  Tasks: ['View', 'Create', 'Edit', 'Delete', 'Assign'],
+  Employees: ['View', 'Create', 'Edit', 'Delete'],
+  Reports: ['View', 'Export'],
   Notifications: ['View'],
-  Settings: ['View', 'Log', 'Configure'],
+  Settings: ['View'],
+  Capa: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Export', 'Configure'],
 };
 
 /**
@@ -169,5 +169,71 @@ export function buildFullCustomPermissions(
     isWorkspaceOwner: false,
     modulePermissions,
     specialAuthorities: [],
+  };
+}
+
+export type PermissionPresetName =
+  | 'INSIDE_SALES'
+  | 'SALES_MANAGER'
+  | 'REVOKE_ALL';
+
+export function buildPresetPermissions(
+  employeeId: string,
+  preset: PermissionPresetName
+): UserPermissions {
+  if (preset === 'REVOKE_ALL') {
+    return buildEmptyZeroInheritancePermissions(employeeId);
+  }
+
+  if (preset === 'INSIDE_SALES') {
+    return {
+      employeeId,
+      isWorkspaceOwner: false,
+      modulePermissions: {
+        Dashboard: { actions: ['View'], scope: 'OwnRecords' },
+        Leads: { actions: ['View', 'Create', 'Edit'], scope: 'AssignedRecords' },
+        Customers: { actions: ['View', 'Create', 'Edit'], scope: 'AssignedRecords' },
+        Deals: { actions: ['View', 'Create', 'Edit'], scope: 'AssignedRecords' },
+        Pipelines: { actions: ['View'], scope: 'AllWorkspaceRecords' },
+        Tasks: { actions: ['View', 'Create', 'Edit'], scope: 'AssignedRecords' },
+        Employees: { actions: ['View'], scope: 'OwnRecords' },
+        Reports: { actions: ['View'], scope: 'OwnRecords' },
+        Notifications: { actions: ['View'], scope: 'OwnRecords' },
+        Settings: { actions: [], scope: 'OwnRecords' },
+        Capa: { actions: [], scope: 'OwnRecords' },
+      },
+      specialAuthorities: [],
+    };
+  }
+
+  return {
+    employeeId,
+    isWorkspaceOwner: false,
+    modulePermissions: {
+      Dashboard: { actions: ['View'], scope: 'SubordinateHierarchy' },
+      Leads: {
+        actions: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Export'],
+        scope: 'SubordinateHierarchy',
+      },
+      Customers: {
+        actions: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Export'],
+        scope: 'SubordinateHierarchy',
+      },
+      Deals: {
+        actions: ['View', 'Create', 'Edit', 'Delete', 'Assign', 'Export'],
+        scope: 'SubordinateHierarchy',
+      },
+      Pipelines: { actions: ['View'], scope: 'AllWorkspaceRecords' },
+      Tasks: {
+        actions: ['View', 'Create', 'Edit', 'Delete', 'Assign'],
+        scope: 'SubordinateHierarchy',
+      },
+      Employees: { actions: ['View'], scope: 'SubordinateHierarchy' },
+      Reports: { actions: ['View', 'Export'], scope: 'SubordinateHierarchy' },
+      Notifications: { actions: ['View'], scope: 'OwnRecords' },
+      Settings: { actions: ['View'], scope: 'OwnRecords' },
+      Capa: { actions: ['View', 'Create', 'Edit'], scope: 'AssignedRecords' },
+    },
+    specialAuthorities: ['Manage Reporting Hierarchy'],
   };
 }

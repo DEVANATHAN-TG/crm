@@ -1,5 +1,14 @@
 import mongoose, { Document, Model, Schema, Types } from "mongoose";
 
+export const DEFAULT_SERVICE_TYPES = [
+  "Website Development",
+  "Web Hosting",
+  "Domain & DNS",
+  "Mobile App",
+  "SEO",
+  "Maintenance",
+] as const;
+
 export interface IWorkspace {
   companyName: string;
   slug: string;
@@ -9,6 +18,7 @@ export interface IWorkspace {
   ownerEmployeeId?: Types.ObjectId;
   leadIntakeEmployeeId?: Types.ObjectId;
   leadSources: string[];
+  serviceTypes: string[];
   leadWebhookKeyHash?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -61,6 +71,10 @@ const WorkspaceSchema = new Schema<IWorkspaceDocument>(
     leadSources: {
       type: [String],
       default: ["Website", "Referral", "Manual"],
+    },
+    serviceTypes: {
+      type: [String],
+      default: () => [...DEFAULT_SERVICE_TYPES],
     },
     leadWebhookKeyHash: {
       type: String,

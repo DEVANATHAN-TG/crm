@@ -22,9 +22,11 @@ import {
   hasAction,
   requireAction,
 } from "@/server/rbac";
+import { computeEmployeePerformanceMetrics } from "@/server/services/report.service";
 import { VisibilityScope } from "@/server/types/rbac";
-import { ForbiddenError, NotFoundError, ValidationError } from "@/server/utils/errors";
-import { getDayBoundsInTimeZone, getMonthStartInTimeZone } from "@/server/utils/time";
+import { NotFoundError, ValidationError } from "@/server/utils/errors";
+import { parseDateRange } from "@/server/utils/dateRange";
+import { getDayBoundsInTimeZone } from "@/server/utils/time";
 
 function decimalToNumber(value: unknown): number {
   if (value === null || value === undefined) return 0;
@@ -82,6 +84,25 @@ export interface DashboardQueryInput {
   targetEmployeeId?: string;
 }
 
+export function getAllowedDashboardEmployeeIds(
+  effectiveScope: VisibilityScope,
+  callerId: string,
+  directReportIds: string[],
+  subordinateIds: string[],
+  allActiveEmployeeIds: string[]
+): string[] {
+  if (effectiveScope === "DirectReports") {
+    return Array.from(new Set([callerId, ...directReportIds]));
+  }
+  if (effectiveScope === "SubordinateHierarchy") {
+    return Array.from(new Set([callerId, ...subordinateIds]));
+  }
+  if (effectiveScope === "AllWorkspaceRecords") {
+    return Array.from(new Set(allActiveEmployeeIds));
+  }
+  return [callerId];
+}
+
 export async function getDashboardData(
   ctx: AuthContext,
   input: DashboardQueryInput
@@ -95,31 +116,25 @@ export async function getDashboardData(
 
   const timeZone = workspace.timeZone || "UTC";
   const now = new Date();
-  const defaultFrom = getMonthStartInTimeZone(timeZone, now);
-  const defaultTo = now;
-
-  const dateFrom = input.dateFrom ? new Date(input.dateFrom) : defaultFrom;
-  const dateTo = input.dateTo ? new Date(input.dateTo) : defaultTo;
-
-  if (Number.isNaN(dateFrom.getTime()) || Number.isNaN(dateTo.getTime())) {
-    throw new ValidationError("Invalid dateFrom or dateTo");
-  }
-  if (dateFrom > dateTo) {
-    throw new ValidationError("dateFrom must be before or equal to dateTo");
-  }
+  const { from, toExclusive, fromLabel, toLabel } = parseDateRange(
+    { dateFrom: input.dateFrom, dateTo: input.dateTo },
+    timeZone,
+    now
+  );
 
   const maxAllowedScope = getScope(ctx.permissions, "Dashboard");
   const effectiveScope = input.viewScope
     ? clampScope(input.viewScope, maxAllowedScope)
     : maxAllowedScope;
 
-  let allowedStringIds: string[] = [ctx.employeeId];
+  let directReportIds: string[] = [];
+  let subordinateIds: string[] = [];
+  let allActiveIds: string[] = [];
+
   if (effectiveScope === "DirectReports") {
-    const direct = await getDirectReportIds(ctx.workspaceId, ctx.employeeId);
-    allowedStringIds = [ctx.employeeId, ...direct];
+    directReportIds = await getDirectReportIds(ctx.workspaceId, ctx.employeeId);
   } else if (effectiveScope === "SubordinateHierarchy") {
-    const subs = await getSubordinateIds(ctx.workspaceId, ctx.employeeId);
-    allowedStringIds = [ctx.employeeId, ...subs];
+    subordinateIds = await getSubordinateIds(ctx.workspaceId, ctx.employeeId);
   } else if (effectiveScope === "AllWorkspaceRecords") {
     const allEmps = await Employee.find({
       workspaceId: ctx.workspaceId,
@@ -127,16 +142,26 @@ export async function getDashboardData(
     })
       .select("_id")
       .lean();
-    allowedStringIds = allEmps.map((e) => e._id.toString());
+    allActiveIds = allEmps.map((e) => e._id.toString());
   }
+
+  const allowedStringIds = getAllowedDashboardEmployeeIds(
+    effectiveScope,
+    ctx.employeeId,
+    directReportIds,
+    subordinateIds,
+    allActiveIds
+  );
 
   if (input.targetEmployeeId) {
     if (!Types.ObjectId.isValid(input.targetEmployeeId)) {
-      throw new ValidationError("Invalid targetEmployeeId");
+      throw new ValidationError("Invalid targetEmployeeId", undefined, "INVALID_FILTER");
     }
     if (!allowedStringIds.includes(input.targetEmployeeId)) {
-      throw new ForbiddenError(
-        "targetEmployeeId is outside your allowed visibility scope"
+      throw new ValidationError(
+        "Selected employee is not available for this scope",
+        undefined,
+        "INVALID_FILTER"
       );
     }
   }
@@ -154,13 +179,16 @@ export async function getDashboardData(
   const canViewDeals = hasAction(ctx.permissions, "Deals", "View");
   const canViewTasks = hasAction(ctx.permissions, "Tasks", "View");
   const canViewCustomers = hasAction(ctx.permissions, "Customers", "View");
+  const canViewReports = hasAction(ctx.permissions, "Reports", "View");
 
-  const dateRangeFilter = { createdAt: { $gte: dateFrom, $lte: dateTo } };
+  const dateRangeFilter = { createdAt: { $gte: from, $lt: toExclusive } };
   const kpis: Record<string, number> = {};
   const response: Record<string, unknown> = {
     meta: {
-      dateFrom: dateFrom.toISOString(),
-      dateTo: dateTo.toISOString(),
+      dateFrom: fromLabel,
+      dateTo: toLabel,
+      fromUtc: from.toISOString(),
+      toExclusiveUtc: toExclusive.toISOString(),
       viewScope: effectiveScope,
       timeZone,
       currencyCode: workspace.currencyCode,
@@ -399,6 +427,60 @@ export async function getDashboardData(
 
     kpis.overdueTasksCount = overdueTasksCount;
     response.upcomingTasks = upcomingTasks;
+  }
+
+  // Employee Performance widget (requires Reports.View, reuses report.service aggregation)
+  if (canViewReports) {
+    const perfTargetIds =
+      effectiveScope === "OwnRecords" || effectiveScope === "AssignedRecords"
+        ? [new Types.ObjectId(ctx.employeeId)]
+        : input.targetEmployeeId
+          ? [new Types.ObjectId(input.targetEmployeeId)]
+          : allowedObjectIds;
+
+    const [perfEmployees, { leadMap, taskMap, dealByEmp }] = await Promise.all([
+      Employee.find({
+        _id: { $in: perfTargetIds },
+        workspaceId: ctx.workspaceId,
+        isArchived: false,
+      })
+        .select("fullName")
+        .lean(),
+      computeEmployeePerformanceMetrics({
+        workspaceId: ctx.workspaceId,
+        employeeIds: perfTargetIds,
+        from,
+        toExclusive,
+        now,
+        includeLeads: canViewLeads,
+        includeDeals: canViewDeals,
+        includeTasks: canViewTasks,
+        includeInteractions: false,
+      }),
+    ]);
+
+    response.employeePerformance = perfEmployees
+      .map((emp) => {
+        const id = emp._id.toString();
+        const deals = dealByEmp.get(id);
+        const tasks = taskMap.get(id);
+        return {
+          employeeId: id,
+          fullName: emp.fullName,
+          leadsAssigned: leadMap.get(id) ?? 0,
+          dealsWon: deals?.wonDealsCount ?? 0,
+          wonRevenue: deals?.wonRevenue ?? 0,
+          openTasks: tasks?.open ?? 0,
+          overdueTasks: tasks?.overdue ?? 0,
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.wonRevenue - a.wonRevenue ||
+          b.dealsWon - a.dealsWon ||
+          a.fullName.localeCompare(b.fullName)
+      )
+      .slice(0, 5);
   }
 
   // Recent activities (histories + interactions from permitted modules, max 10)

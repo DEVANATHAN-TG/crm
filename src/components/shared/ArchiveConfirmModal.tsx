@@ -3,6 +3,7 @@
 import React from 'react';
 import { Archive, RotateCcw, X } from 'lucide-react';
 import { Button } from '@/components/ui';
+import { Modal } from '@/components/shared/Modal';
 
 interface ArchiveConfirmModalProps {
   isOpen: boolean;
@@ -26,13 +27,13 @@ export function ArchiveConfirmModal({
   const actionLabel = isCurrentlyArchived ? 'Restore' : 'Archive';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`${actionLabel} ${entityType}`}
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel={`${actionLabel} ${entityType}`}
+      maxWidthClassName="max-w-md"
+      panelClassName="rounded-[var(--radius-md)] shadow-[var(--shadow-popover)]"
     >
-      <div className="w-full max-w-md rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
         <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div
@@ -93,7 +94,6 @@ export function ArchiveConfirmModal({
             Confirm {actionLabel}
           </Button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

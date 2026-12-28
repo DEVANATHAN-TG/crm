@@ -1,4 +1,9 @@
-export { Workspace, type IWorkspace, type IWorkspaceDocument } from "./Workspace";
+export {
+  Workspace,
+  DEFAULT_SERVICE_TYPES,
+  type IWorkspace,
+  type IWorkspaceDocument,
+} from "./Workspace";
 export {
   Employee,
   type IEmployee,
@@ -81,3 +86,45 @@ export {
   type NotificationType,
   type NotificationSeverity,
 } from "./Notification";
+export {
+  Counter,
+  type ICounter,
+  type ICounterDocument,
+} from "./Counter";
+export {
+  SupportIssue,
+  SUPPORT_ISSUE_CATEGORIES,
+  CHANGE_REQUEST_TYPES,
+  SUPPORT_ISSUE_REQUEST_TYPES,
+  SUPPORT_ISSUE_STATUSES,
+  type ISupportIssue,
+  type ISupportIssueDocument,
+  type SupportIssueRequestType,
+  type SupportIssueCategory,
+  type ChangeRequestType,
+  type SupportIssueSeverity,
+  type ChangeRequestPriority,
+  type SupportIssueStatus,
+  type SupportIssueChannel,
+} from "./SupportIssue";
+export {
+  Capa,
+  type ICapa,
+  type ICapaDocument,
+  type CapaRootCauseCategory,
+  type CapaStatus,
+  type CapaEffectivenessResult,
+  type ICapaEffectivenessCheck,
+} from "./Capa";
+export {
+  CapaAction,
+  type ICapaAction,
+  type ICapaActionDocument,
+  type CapaActionType,
+  type CapaActionStatus,
+} from "./CapaAction";
+export {
+  CapaHistory,
+  type ICapaHistory,
+  type ICapaHistoryDocument,
+} from "./CapaHistory";

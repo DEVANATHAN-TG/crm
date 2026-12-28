@@ -12,13 +12,16 @@ import {
   Pipeline,
   PipelineStage,
 } from "@/server/models";
-import { buildScopeFilter, requireAction } from "@/server/rbac";
+import {
+  buildScopeFilter,
+  getScopedRecordOrThrow,
+  requireAction,
+} from "@/server/rbac";
 import { createNotification } from "@/server/services/notification.service";
 import { writeAuditLog } from "@/server/utils/audit";
 import { buildDiff } from "@/server/utils/diff";
 import {
   ConflictError,
-  ForbiddenError,
   NotFoundError,
   ValidationError,
 } from "@/server/utils/errors";
@@ -68,26 +71,14 @@ async function findScopedDeal(
   ctx: AuthContext,
   dealId: string
 ): Promise<IDealDocument> {
-  assertValidObjectId(dealId, "dealId");
-
-  const exists = await Deal.findOne({
-    _id: dealId,
-    workspaceId: ctx.workspaceId,
-  });
-  if (!exists) {
-    throw new NotFoundError("Deal not found");
-  }
-
-  const scopeFilter = await buildScopeFilter(ctx, "Deals", {
-    ownerField: "createdBy",
-    assignedField: "assignedEmployeeId",
-  });
-  const scoped = await Deal.findOne({ ...scopeFilter, _id: dealId });
-  if (!scoped) {
-    throw new ForbiddenError("You do not have permission to access this deal");
-  }
-
-  return scoped;
+  return getScopedRecordOrThrow(
+    ctx,
+    "Deals",
+    Deal,
+    dealId,
+    { ownerField: "createdBy", assignedField: "assignedEmployeeId" },
+    "Deal"
+  );
 }
 
 async function getStageColumnTotals(

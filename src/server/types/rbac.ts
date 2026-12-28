@@ -8,7 +8,8 @@ export type ModuleKey =
   | "Employees"
   | "Reports"
   | "Notifications"
-  | "Settings";
+  | "Settings"
+  | "Capa";
 
 export type ActionPermission =
   | "View"
@@ -48,6 +49,7 @@ export const ALL_MODULES: readonly ModuleKey[] = [
   "Reports",
   "Notifications",
   "Settings",
+  "Capa",
 ] as const;
 
 export const ALLOWED_MODULE_ACTIONS: readonly ActionPermission[] = [

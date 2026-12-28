@@ -15,7 +15,12 @@ import {
   TaskType,
   Workspace,
 } from "@/server/models";
-import { buildScopeFilter, hasAction, requireAction } from "@/server/rbac";
+import {
+  buildScopeFilter,
+  getScopedRecordOrThrow,
+  hasAction,
+  requireAction,
+} from "@/server/rbac";
 import { createNotification } from "@/server/services/notification.service";
 import { writeAuditLog } from "@/server/utils/audit";
 import {
@@ -150,26 +155,14 @@ async function findScopedTask(
   ctx: AuthContext,
   taskId: string
 ): Promise<ITaskDocument> {
-  assertValidObjectId(taskId, "taskId");
-
-  const exists = await Task.findOne({
-    _id: taskId,
-    workspaceId: ctx.workspaceId,
-  });
-  if (!exists) {
-    throw new NotFoundError("Task not found");
-  }
-
-  const scopeFilter = await buildScopeFilter(ctx, "Tasks", {
-    ownerField: "createdBy",
-    assignedField: "assignedEmployeeId",
-  });
-  const scoped = await Task.findOne({ ...scopeFilter, _id: taskId });
-  if (!scoped) {
-    throw new ForbiddenError("You do not have permission to access this task");
-  }
-
-  return scoped;
+  return getScopedRecordOrThrow(
+    ctx,
+    "Tasks",
+    Task,
+    taskId,
+    { ownerField: "createdBy", assignedField: "assignedEmployeeId" },
+    "Task"
+  );
 }
 
 export type TaskSegment =
@@ -211,10 +204,10 @@ export async function listTasks(
 
   const now = new Date();
   const timeZone = workspace?.timeZone ?? "UTC";
-  const { startOfDay, endOfDay } = getDayBoundsInTimeZone(timeZone, now);
+  const { endOfDay } = getDayBoundsInTimeZone(timeZone, now);
 
   if (filters.segment === "today") {
-    query.dueAt = { $gte: startOfDay, $lte: endOfDay };
+    query.dueAt = { $gte: now, $lte: endOfDay };
     query.status = { $in: ["Pending", "InProgress"] };
   } else if (filters.segment === "upcoming") {
     query.dueAt = { $gt: endOfDay };
@@ -223,7 +216,7 @@ export async function listTasks(
     query.dueAt = { $lt: now };
     query.status = { $in: ["Pending", "InProgress"] };
   } else if (filters.segment === "completed") {
-    query.status = "Completed";
+    query.status = { $in: ["Completed", "Cancelled"] };
   } else if (filters.segment === "my") {
     query.createdBy = ctx.employeeId;
   } else if (filters.segment === "assignedToMe") {
@@ -242,6 +235,37 @@ export async function listTasks(
   }
   if (filters.relatedEntityId) {
     assertValidObjectId(filters.relatedEntityId, "relatedEntityId");
+    if (filters.relatedEntityType === "Lead") {
+      requireAction(ctx, "Leads", "View");
+      await getScopedRecordOrThrow(
+        ctx,
+        "Leads",
+        Lead,
+        filters.relatedEntityId,
+        { ownerField: "createdBy", assignedField: "assignedEmployeeId" },
+        "Lead"
+      );
+    } else if (filters.relatedEntityType === "Company") {
+      requireAction(ctx, "Customers", "View");
+      await getScopedRecordOrThrow(
+        ctx,
+        "Customers",
+        Company,
+        filters.relatedEntityId,
+        { ownerField: "createdBy", assignedField: "assignedEmployeeId" },
+        "Company"
+      );
+    } else if (filters.relatedEntityType === "Deal") {
+      requireAction(ctx, "Deals", "View");
+      await getScopedRecordOrThrow(
+        ctx,
+        "Deals",
+        Deal,
+        filters.relatedEntityId,
+        { ownerField: "createdBy", assignedField: "assignedEmployeeId" },
+        "Deal"
+      );
+    }
     query.relatedEntityId = filters.relatedEntityId;
   }
 

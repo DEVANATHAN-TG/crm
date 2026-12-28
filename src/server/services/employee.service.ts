@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { serializeEmployee, serializePermissions, SerializedPermissions } from "@/server/auth/serializers";
+import { generateOneTimeToken } from "@/server/auth/tokens";
 import { AuthContext } from "@/server/auth/withAuth";
 import {
   AccountStatus,
@@ -12,6 +13,8 @@ import {
 } from "@/server/models";
 import {
   buildScopeFilter,
+  getScopedRecordOrThrow,
+  hasAction,
   hasAuthority,
   requireAction,
   requireAuthority,
@@ -72,11 +75,13 @@ export interface EnrichedEmployee {
     taskReminders: boolean;
     dealUpdates: boolean;
     systemAnnouncements: boolean;
+    capaAlerts: boolean;
   };
   version: number;
   createdAt: string;
   updatedAt: string;
   accountStatus: AccountStatus | null;
+  lastLoginAt: string | null;
   supervisorEmployeeId: string | null;
   inviteExpired: boolean;
 }
@@ -117,6 +122,7 @@ export function buildPresetPermissions(preset: PermissionPresetName): {
         Reports: { actions: ["View"], scope: "OwnRecords" },
         Notifications: { actions: ["View"], scope: "OwnRecords" },
         Settings: { actions: [], scope: "OwnRecords" },
+        Capa: { actions: [], scope: "OwnRecords" },
       },
       specialAuthorities: [],
     };
@@ -146,6 +152,7 @@ export function buildPresetPermissions(preset: PermissionPresetName): {
       Reports: { actions: ["View", "Export"], scope: "SubordinateHierarchy" },
       Notifications: { actions: ["View"], scope: "OwnRecords" },
       Settings: { actions: ["View"], scope: "OwnRecords" },
+      Capa: { actions: ["View", "Create", "Edit"], scope: "AssignedRecords" },
     },
     specialAuthorities: ["Manage Reporting Hierarchy"],
   };
@@ -189,6 +196,64 @@ function assertBoundedDelegation(
   }
 }
 
+export interface EmployeeOptionDto {
+  id: string;
+  fullName: string;
+  designation?: string;
+}
+
+export async function listEmployeeOptions(
+  ctx: AuthContext,
+  params: { search?: string; limit?: number } = {}
+): Promise<EmployeeOptionDto[]> {
+  const canFetchOptions =
+    hasAction(ctx.permissions, "Employees", "View") ||
+    hasAction(ctx.permissions, "Leads", "Assign") ||
+    hasAction(ctx.permissions, "Customers", "Assign") ||
+    hasAction(ctx.permissions, "Deals", "Assign") ||
+    hasAction(ctx.permissions, "Tasks", "Assign");
+
+  if (!canFetchOptions) {
+    throw new ForbiddenError(
+      "You do not have permission to view assignable employees"
+    );
+  }
+
+  const limit = Math.min(Math.max(params.limit ?? 100, 1), 100);
+  const activeAccounts = await AuthAccount.find({
+    workspaceId: ctx.workspaceId,
+    accountStatus: "Active",
+  })
+    .select("employeeId")
+    .lean();
+
+  const activeIds = activeAccounts.map((a) => a.employeeId);
+  if (activeIds.length === 0) return [];
+
+  const query: Record<string, unknown> = {
+    _id: { $in: activeIds },
+    workspaceId: ctx.workspaceId,
+    isArchived: false,
+  };
+
+  if (params.search?.trim()) {
+    const regex = new RegExp(escapeRegex(params.search.trim()), "i");
+    query.fullName = regex;
+  }
+
+  const docs = await Employee.find(query)
+    .select("fullName designation")
+    .sort({ fullName: 1 })
+    .limit(limit)
+    .lean();
+
+  return docs.map((d) => ({
+    id: d._id.toString(),
+    fullName: d.fullName,
+    ...(d.designation ? { designation: d.designation } : {}),
+  }));
+}
+
 export async function listEmployees(
   ctx: AuthContext,
   pagination: PaginationParams,
@@ -228,7 +293,10 @@ export async function listEmployees(
       .select("employeeId")
       .lean();
     const matchingIds = matchingAccounts.map((a) => a.employeeId);
-    query._id = { $in: matchingIds };
+    query.$and = [
+      ...(Array.isArray(query.$and) ? query.$and : []),
+      { _id: { $in: matchingIds } },
+    ];
   }
 
   const [employees, total] = await Promise.all([
@@ -269,6 +337,7 @@ export async function listEmployees(
     return {
       ...base,
       accountStatus,
+      lastLoginAt: acc?.lastLoginAt?.toISOString() ?? null,
       supervisorEmployeeId: supervisorByEmployee.get(base.id) ?? null,
       inviteExpired: computeInviteExpired(accountStatus, acc?.activationExpiresAt),
     };
@@ -339,27 +408,15 @@ export async function getEmployeeById(
   employeeId: string
 ): Promise<Record<string, unknown>> {
   requireAction(ctx, "Employees", "View");
-  assertValidObjectId(employeeId, "employeeId");
 
-  const exists = await Employee.findOne({
-    _id: employeeId,
-    workspaceId: ctx.workspaceId,
-  });
-  if (!exists) {
-    throw new NotFoundError("Employee not found");
-  }
-
-  const scopeFilter = await buildScopeFilter(ctx, "Employees", {
-    ownerField: "_id",
-    assignedField: "_id",
-  });
-  const scopedEmployee = await Employee.findOne({
-    ...scopeFilter,
-    _id: employeeId,
-  });
-  if (!scopedEmployee) {
-    throw new ForbiddenError("You do not have permission to view this employee");
-  }
+  const scopedEmployee = await getScopedRecordOrThrow(
+    ctx,
+    "Employees",
+    Employee,
+    employeeId,
+    { ownerField: "_id", assignedField: "_id" },
+    "Employee"
+  );
 
   const canViewPermissions =
     ctx.employeeId === employeeId ||
@@ -516,6 +573,7 @@ export async function updateEmployee(
       taskReminders?: boolean;
       dealUpdates?: boolean;
       systemAnnouncements?: boolean;
+      capaAlerts?: boolean;
     };
     expectedVersion: number;
   }
@@ -570,6 +628,10 @@ export async function updateEmployee(
       systemAnnouncements:
         input.notificationPreferences.systemAnnouncements ??
         existing.notificationPreferences.systemAnnouncements,
+      capaAlerts:
+        input.notificationPreferences.capaAlerts ??
+        existing.notificationPreferences.capaAlerts ??
+        true,
     };
   }
 
@@ -764,10 +826,40 @@ export async function provisionLoginAccount(
 
   assertValidObjectId(employeeId, "employeeId");
 
-  const { activationLink, expiresAt } = await createActivationLink(employeeId, {
-    workspaceId: ctx.workspaceId,
-    allowReset: action === "Reset",
-  });
+  const shouldExposeLink =
+    process.env.EXPOSE_DEV_LINKS === "true" ||
+    process.env.NODE_ENV !== "production";
+
+  let linkUrl: string;
+  let expiresAt: Date;
+
+  if (action === "Reset") {
+    const authAccount = await AuthAccount.findOne({
+      employeeId,
+      workspaceId: ctx.workspaceId,
+    });
+    if (!authAccount) {
+      throw new NotFoundError("Auth account not found");
+    }
+    const { rawToken, tokenHash, expiresAt: resetExpiresAt } =
+      generateOneTimeToken();
+    authAccount.resetTokenHash = tokenHash;
+    authAccount.resetExpiresAt = resetExpiresAt;
+    await authAccount.save();
+    const appUrl = (process.env.APP_URL ?? "http://localhost:3000").replace(
+      /\/+$/,
+      ""
+    );
+    linkUrl = `${appUrl}/reset-password?token=${rawToken}`;
+    expiresAt = resetExpiresAt;
+  } else {
+    const result = await createActivationLink(employeeId, {
+      workspaceId: ctx.workspaceId,
+      allowReset: false,
+    });
+    linkUrl = result.activationLink;
+    expiresAt = result.expiresAt;
+  }
 
   await writeAuditLog({
     ctx,
@@ -777,16 +869,16 @@ export async function provisionLoginAccount(
     newValue: { action, expiresAt },
   });
 
-  if (process.env.NODE_ENV !== "production") {
+  // Security guard: do NOT enable EXPOSE_DEV_LINKS in real production.
+  if (shouldExposeLink) {
     return {
       sent: true,
       expiresAt: expiresAt.toISOString(),
-      activateUrl: activationLink,
+      activateUrl: linkUrl,
     };
   }
 
-  // TODO: Integrate transactional email service to send activationLink
-  console.log("[AUTH] Activation link generated for employee:", employeeId);
+  // TODO: Integrate transactional email service to send linkUrl (never log the token)
   return {
     sent: true,
     expiresAt: expiresAt.toISOString(),
@@ -926,15 +1018,28 @@ export async function getEmployeePermissions(
   ctx: AuthContext,
   employeeId: string
 ): Promise<SerializedPermissions> {
-  requireAuthority(ctx, "Manage Employee Permissions");
   assertValidObjectId(employeeId, "employeeId");
 
-  const [employee, userPermission] = await Promise.all([
-    Employee.findOne({ _id: employeeId, workspaceId: ctx.workspaceId }),
-    UserPermission.findOne({ employeeId, workspaceId: ctx.workspaceId }),
-  ]);
+  const isSelf = ctx.employeeId === employeeId;
+  if (!isSelf) {
+    requireAuthority(ctx, "Manage Employee Permissions");
+  }
 
-  if (!employee || !userPermission) {
+  const employee = await getScopedRecordOrThrow(
+    ctx,
+    "Employees",
+    Employee,
+    employeeId,
+    { ownerField: "_id", assignedField: "_id" },
+    "Employee"
+  );
+
+  const userPermission = await UserPermission.findOne({
+    employeeId: employee._id,
+    workspaceId: ctx.workspaceId,
+  });
+
+  if (!userPermission) {
     throw new NotFoundError("Employee permissions not found");
   }
 

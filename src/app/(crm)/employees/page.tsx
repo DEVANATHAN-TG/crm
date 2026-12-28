@@ -57,6 +57,9 @@ import {
 } from '@/components/ui';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { ArchiveConfirmModal } from '@/components/shared/ArchiveConfirmModal';
+import { Modal } from '@/components/shared/Modal';
+import { MutationBanner } from '@/components/shared/MutationBanner';
+import { useMutationFeedback } from '@/hooks/useMutationFeedback';
 import { Pagination } from '@/components/shared/Pagination';
 import { InviteEmployeeModal } from '@/components/employees/InviteEmployeeModal';
 import { OrgHierarchyTree } from '@/components/employees/OrgHierarchyTree';
@@ -124,6 +127,8 @@ function EmployeesDirectoryContent() {
   const [reassignTarget, setReassignTarget] = useState<Employee | null>(null);
   const [selectedSupervisorId, setSelectedSupervisorId] = useState<string>('');
   const [isMutating, setIsMutating] = useState(false);
+  const { bannerError, clearBannerError, reportError, reportSuccess } =
+    useMutationFeedback();
 
   const drawerEmployeeId = searchParams.get('employee');
   const [drawerDetail, setDrawerDetail] = useState<{
@@ -385,19 +390,15 @@ function EmployeesDirectoryContent() {
     try {
       if (target.isArchived) {
         await employeesApi.restoreEmployee(target.id);
-        toast({ title: `Restored ${target.fullName}`, variant: 'success' });
+        reportSuccess(`Restored ${target.fullName}`);
       } else {
         await employeesApi.archiveEmployee(target.id);
-        toast({ title: `Archived ${target.fullName}`, variant: 'success' });
+        reportSuccess(`Archived ${target.fullName}`);
       }
       setArchiveTarget(null);
       await refreshAll();
     } catch (err) {
-      toast({
-        title: 'Operation failed',
-        description: err instanceof ApiError ? err.message : 'Unable to update archive status.',
-        variant: 'error',
-      });
+      reportError(err, 'Unable to update archive status.', 'Operation failed');
       setArchiveTarget(null);
     } finally {
       setIsMutating(false);
@@ -740,6 +741,8 @@ function EmployeesDirectoryContent() {
           </div>
         }
       />
+
+      <MutationBanner message={bannerError} onDismiss={clearBannerError} />
 
       {fetchError && (
         <div
@@ -1152,9 +1155,16 @@ function EmployeesDirectoryContent() {
       />
 
       {/* Reassign Manager Modal */}
-      {reassignTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+      <Modal
+        isOpen={Boolean(reassignTarget)}
+        onClose={() => setReassignTarget(null)}
+        ariaLabel="Reassign Reporting Manager"
+        isSubmitting={isMutating}
+        maxWidthClassName="max-w-md"
+        panelClassName="rounded-[var(--radius-md)] shadow-[var(--shadow-popover)]"
+      >
+        {reassignTarget && (
+          <>
             <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
               <div>
                 <h2 className="text-base font-semibold text-[var(--text-primary)]">
@@ -1219,9 +1229,9 @@ function EmployeesDirectoryContent() {
                 </Button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
 
       {/* Soft Archive / Restore Modal */}
       <ArchiveConfirmModal

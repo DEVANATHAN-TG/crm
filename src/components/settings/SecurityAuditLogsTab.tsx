@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertCircle,
@@ -35,8 +35,11 @@ import {
   useToast,
 } from '@/components/ui';
 import { EmptyState } from '@/components/shared/EmptyState';
+import { ErrorBoundary } from '@/components/shared/ErrorBoundary';
 import { Pagination } from '@/components/shared/Pagination';
+import { useDateRangeFilter } from '@/hooks/useDateRangeFilter';
 import { formatDateTime } from '@/lib/formatters';
+import { formatChangeSummary } from '@/lib/auditSummary';
 
 const ACTION_CATEGORIES = [
   { value: '', label: 'All Categories' },
@@ -77,16 +80,6 @@ function getActionTone(action: string): StatusDotTone {
   return 'qualified';
 }
 
-function stringifySnippet(val: unknown): string {
-  if (val === null || val === undefined) return '—';
-  if (typeof val === 'string') return val;
-  try {
-    return JSON.stringify(val);
-  } catch {
-    return String(val);
-  }
-}
-
 export function SecurityAuditLogsTab() {
   const { toast } = useToast();
   const workspace = useAppSelector((s) => s.workspace.workspace);
@@ -102,8 +95,16 @@ export function SecurityAuditLogsTab() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [actionCategory, setActionCategory] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const {
+    draftFrom: dateFrom,
+    draftTo: dateTo,
+    appliedFrom: appliedDateFrom,
+    appliedTo: appliedDateTo,
+    validationError: dateRangeError,
+    setFrom: setDateFrom,
+    setTo: setDateTo,
+    apply: applyDateRange,
+  } = useDateRangeFilter(workspace.timeZone, { defaultToWorkspaceRange: false });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -120,9 +121,11 @@ export function SecurityAuditLogsTab() {
   const [timeline, setTimeline] = useState<AuditExplorerEventDto[]>([]);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [timelineError, setTimelineError] = useState<string | null>(null);
+  const [timelineForbidden, setTimelineForbidden] = useState(false);
+  const explorerAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!canViewAudit) return;
+    if (!canViewAudit || dateRangeError) return;
     let active = true;
 
     auditApi
@@ -130,8 +133,8 @@ export function SecurityAuditLogsTab() {
         page,
         limit: pageSize,
         actionCategory: actionCategory || undefined,
-        dateFrom: dateFrom || undefined,
-        dateTo: dateTo || undefined,
+        dateFrom: appliedDateFrom || undefined,
+        dateTo: appliedDateTo || undefined,
       })
       .then((res) => {
         if (!active) return;
@@ -154,7 +157,7 @@ export function SecurityAuditLogsTab() {
     return () => {
       active = false;
     };
-  }, [canViewAudit, page, pageSize, actionCategory, dateFrom, dateTo, reloadTick]);
+  }, [canViewAudit, page, pageSize, actionCategory, appliedDateFrom, appliedDateTo, dateRangeError, reloadTick]);
 
   // Debounced entity search for explorer
   useEffect(() => {
@@ -163,55 +166,78 @@ export function SecurityAuditLogsTab() {
     if (q.length < 2) {
       return;
     }
-    let active = true;
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setSearching(true);
       auditApi
-        .searchEntities(entityType, q)
+        .searchEntities(entityType, q, controller.signal)
         .then((res) => {
-          if (active) setSearchResults(res);
+          if (!controller.signal.aborted) setSearchResults(res);
         })
         .catch(() => {
-          if (active) setSearchResults([]);
+          if (!controller.signal.aborted) setSearchResults([]);
         })
         .finally(() => {
-          if (active) setSearching(false);
+          if (!controller.signal.aborted) setSearching(false);
         });
     }, 300);
 
     return () => {
-      active = false;
+      controller.abort();
       window.clearTimeout(timer);
     };
   }, [canViewAudit, entityType, searchQuery]);
 
+  useEffect(() => {
+    return () => {
+      explorerAbortRef.current?.abort();
+    };
+  }, []);
+
   const handleSelectEntity = (entity: AuditSearchEntityDto) => {
+    explorerAbortRef.current?.abort();
+    const controller = new AbortController();
+    explorerAbortRef.current = controller;
+
     setSelectedEntity(entity);
     setTimeline([]);
     setTimelineError(null);
+    setTimelineForbidden(false);
     setTimelineLoading(true);
     auditApi
-      .getExplorer(entityType, entity.id)
-      .then((events) => {
-        setTimeline(events);
+      .getExplorer(entityType, entity.id, controller.signal)
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setTimeline(res.events);
       })
       .catch((err) => {
-        setTimelineError(
-          err instanceof ApiError
-            ? err.message
-            : 'Failed to load entity activity timeline.'
-        );
+        if (controller.signal.aborted) return;
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        if (err instanceof ApiError && err.status === 403) {
+          setTimelineForbidden(true);
+        } else {
+          setTimelineError(
+            err instanceof ApiError
+              ? err.message
+              : 'Failed to load entity activity timeline.'
+          );
+        }
       })
       .finally(() => {
-        setTimelineLoading(false);
+        if (!controller.signal.aborted) {
+          setTimelineLoading(false);
+        }
       });
   };
 
   const reload = useCallback(() => {
-    setIsLoading(true);
-    setError(null);
-    setReloadTick((t) => t + 1);
-  }, []);
+    applyDateRange();
+    if (!dateRangeError) {
+      setIsLoading(true);
+      setError(null);
+      setReloadTick((t) => t + 1);
+    }
+  }, [applyDateRange, dateRangeError]);
 
   const handleExportCsv = () => {
     if (logs.length === 0) return;
@@ -292,14 +318,26 @@ export function SecurityAuditLogsTab() {
       {
         key: 'diff',
         header: 'Details',
-        render: (log) => (
-          <span className="block max-w-[260px] truncate text-[11px] font-mono text-[var(--text-muted)]">
-            {stringifySnippet(log.newValue)}
-          </span>
-        ),
+        render: (log) => {
+          const summary = formatChangeSummary({
+            actionType: log.action,
+            previousValue: log.previousValue,
+            newValue: log.newValue,
+            currencyCode: workspace.currencyCode,
+            timeZone: workspace.timeZone,
+          });
+          return (
+            <span
+              title={summary}
+              className="block max-w-[280px] truncate text-[12px] text-[var(--text-secondary)]"
+            >
+              {summary}
+            </span>
+          );
+        },
       },
     ],
-    [workspace.timeZone]
+    [workspace.currencyCode, workspace.timeZone]
   );
 
   if (!canViewAudit) {
@@ -359,6 +397,8 @@ export function SecurityAuditLogsTab() {
 
         <div className="flex flex-wrap items-end gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3">
           <Select
+            id="audit-category"
+            name="actionCategory"
             label="Category"
             value={actionCategory}
             onChange={(e) => {
@@ -383,12 +423,19 @@ export function SecurityAuditLogsTab() {
             </label>
             <input
               id="audit-from"
+              name="audit-from"
               type="date"
               value={dateFrom}
               onChange={(e) => {
                 setDateFrom(e.target.value);
                 setPage(1);
-                setIsLoading(true);
+                if (!dateTo || e.target.value <= dateTo) setIsLoading(true);
+              }}
+              onInput={(e) => {
+                const val = e.currentTarget.value;
+                setDateFrom(val);
+                setPage(1);
+                if (!dateTo || val <= dateTo) setIsLoading(true);
               }}
               className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px]"
             />
@@ -403,22 +450,29 @@ export function SecurityAuditLogsTab() {
             </label>
             <input
               id="audit-to"
+              name="audit-to"
               type="date"
               value={dateTo}
               onChange={(e) => {
                 setDateTo(e.target.value);
                 setPage(1);
-                setIsLoading(true);
+                if (!dateFrom || dateFrom <= e.target.value) setIsLoading(true);
+              }}
+              onInput={(e) => {
+                const val = e.currentTarget.value;
+                setDateTo(val);
+                setPage(1);
+                if (!dateFrom || dateFrom <= val) setIsLoading(true);
               }}
               className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px]"
             />
           </div>
         </div>
 
-        {error && (
+        {(dateRangeError || error) && (
           <div className="flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-4 py-3 text-[13px] text-[var(--status-lost)]">
             <AlertCircle className="h-4 w-4 shrink-0" />
-            <span>{error}</span>
+            <span>{dateRangeError || error}</span>
           </div>
         )}
 
@@ -456,6 +510,7 @@ export function SecurityAuditLogsTab() {
       </section>
 
       {/* Entity Activity Explorer */}
+      <ErrorBoundary title="Entity Activity Explorer encountered an error">
       <section className="space-y-4 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-5">
         <div className="flex items-center gap-2">
           <Activity className="h-4 w-4 text-[var(--accent)]" />
@@ -472,6 +527,8 @@ export function SecurityAuditLogsTab() {
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Select
+            id="audit-entity-type"
+            name="entityType"
             label="Entity Type"
             value={entityType}
             onChange={(e) => {
@@ -487,6 +544,8 @@ export function SecurityAuditLogsTab() {
             <option value="Company">Company</option>
             <option value="Deal">Deal</option>
             <option value="Employee">Employee</option>
+            <option value="Issue">Issue</option>
+            <option value="Capa">CAPA</option>
           </Select>
 
           <div className="sm:col-span-2">
@@ -500,6 +559,7 @@ export function SecurityAuditLogsTab() {
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
               <Input
                 id="explorer-search"
+                name="explorer-search"
                 value={searchQuery}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -533,9 +593,9 @@ export function SecurityAuditLogsTab() {
                   }`}
                 >
                   <span className="font-medium">{res.label}</span>
-                  {res.subLabel && (
+                  {(res.subtitle || res.subLabel) && (
                     <span className="ml-1.5 text-[11px] text-[var(--text-muted)]">
-                      ({res.subLabel})
+                      ({res.subtitle || res.subLabel})
                     </span>
                   )}
                 </button>
@@ -544,8 +604,21 @@ export function SecurityAuditLogsTab() {
           </div>
         )}
 
+        {timelineForbidden && (
+          <div className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-amber-200 bg-amber-50 px-3 py-2.5 text-[12px] text-amber-900">
+            <Lock className="h-4 w-4 shrink-0 text-amber-600" />
+            <span>
+              Access Restricted: you do not have permission to view this
+              record&apos;s activity timeline.
+            </span>
+          </div>
+        )}
+
         {timelineError && (
-          <div className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-3 py-2 text-[12px] text-[var(--status-lost)]">
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-3 py-2 text-[12px] text-[var(--status-lost)]"
+          >
             <AlertCircle className="h-3.5 w-3.5 shrink-0" />
             <span>{timelineError}</span>
           </div>
@@ -560,11 +633,13 @@ export function SecurityAuditLogsTab() {
               />
             ))}
           </div>
-        ) : selectedEntity ? (
+        ) : selectedEntity && !timelineForbidden && !timelineError ? (
           timeline.length === 0 ? (
-            <p className="py-6 text-center text-xs text-[var(--text-muted)]">
-              No timeline events found for {selectedEntity.label}.
-            </p>
+            <EmptyState
+              icon={Activity}
+              title="No activity found"
+              description={`No timeline events found for ${selectedEntity.label}.`}
+            />
           ) : (
             <div className="divide-y divide-[var(--border)] rounded-[var(--radius-sm)] border border-[var(--border)]">
               {timeline.map((evt, idx) => (
@@ -588,7 +663,12 @@ export function SecurityAuditLogsTab() {
                   </div>
                   {evt.summary && (
                     <p className="mt-1 text-[var(--text-secondary)]">
-                      {evt.summary}
+                      {formatChangeSummary({
+                        actionType: evt.action,
+                        newValue: evt.summary,
+                        currencyCode: workspace.currencyCode,
+                        timeZone: workspace.timeZone,
+                      })}
                     </p>
                   )}
                   <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
@@ -603,6 +683,7 @@ export function SecurityAuditLogsTab() {
           )
         ) : null}
       </section>
+      </ErrorBoundary>
     </div>
   );
 }

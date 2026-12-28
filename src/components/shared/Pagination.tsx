@@ -37,6 +37,9 @@ export function Pagination({
           <label className="inline-flex items-center gap-1.5">
             <span>Rows:</span>
             <select
+              id="pagination-page-size"
+              name="pageSize"
+              aria-label="Rows per page"
               value={pageSize}
               onChange={(e) => onPageSizeChange(Number(e.target.value))}
               className="h-7 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 text-xs font-medium text-[var(--text-primary)] tabular-nums focus:border-[var(--accent)] focus:outline-none"

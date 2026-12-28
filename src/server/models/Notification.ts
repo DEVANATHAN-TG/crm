@@ -4,6 +4,7 @@ export type NotificationType =
   | "LeadAlert"
   | "TaskReminder"
   | "DealUpdate"
+  | "CapaUpdate"
   | "SystemAnnouncement";
 
 export type NotificationSeverity = "Standard" | "Critical";
@@ -43,7 +44,7 @@ const NotificationSchema = new Schema<INotificationDocument>(
     },
     notificationType: {
       type: String,
-      enum: ["LeadAlert", "TaskReminder", "DealUpdate", "SystemAnnouncement"],
+      enum: ["LeadAlert", "TaskReminder", "DealUpdate", "CapaUpdate", "SystemAnnouncement"],
       required: true,
     },
     severity: {

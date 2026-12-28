@@ -27,6 +27,7 @@ import { settingsApi, WorkspaceSettingsDto } from '@/lib/api/settings';
 import { ApiError } from '@/lib/api/client';
 import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
 import { Button, Input, Select } from '@/components/ui';
+import { Modal } from '@/components/shared/Modal';
 
 const CURRENCY_OPTIONS = [
   { value: 'INR', label: 'INR — Indian Rupee (₹)' },
@@ -64,9 +65,11 @@ export function WorkspaceConfigTab() {
     currencyCode?: string;
     timeZone?: string;
     leadSources?: string[];
+    serviceTypes?: string[];
     leadIntakeEmployeeId?: string;
   }>({});
   const [newSource, setNewSource] = useState('');
+  const [newServiceType, setNewServiceType] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [copiedSlug, setCopiedSlug] = useState(false);
   const [confirmCurrencyModalOpen, setConfirmCurrencyModalOpen] = useState(false);
@@ -105,6 +108,7 @@ export function WorkspaceConfigTab() {
             timeZone: dto.timeZone,
             ownerEmployeeId: storeWorkspace.ownerEmployeeId,
             leadSources: dto.leadSources,
+            serviceTypes: dto.serviceTypes ?? [],
             leadWebhookKeyMasked: dto.hasWebhookKey ? 'Configured (hidden)' : undefined,
           })
         );
@@ -181,6 +185,7 @@ export function WorkspaceConfigTab() {
   const currencyCode = draft.currencyCode ?? wsData.currencyCode;
   const timeZone = draft.timeZone ?? wsData.timeZone;
   const leadSources = draft.leadSources ?? wsData.leadSources;
+  const serviceTypes = draft.serviceTypes ?? wsData.serviceTypes ?? [];
   const leadIntakeEmployeeId =
     draft.leadIntakeEmployeeId ??
     wsData.leadIntakeEmployeeId ??
@@ -192,7 +197,34 @@ export function WorkspaceConfigTab() {
     currencyChanged ||
     timeZone !== wsData.timeZone ||
     leadIntakeEmployeeId !== (wsData.leadIntakeEmployeeId ?? '') ||
-    draft.leadSources !== undefined;
+    draft.leadSources !== undefined ||
+    draft.serviceTypes !== undefined;
+
+  const handleAddServiceType = () => {
+    const trimmed = newServiceType.trim().slice(0, 30);
+    if (!trimmed || !canEditWorkspace) return;
+    if (serviceTypes.some((s) => s.toLowerCase() === trimmed.toLowerCase())) {
+      setNewServiceType('');
+      return;
+    }
+    setDraft((prev) => ({
+      ...prev,
+      serviceTypes: [...(prev.serviceTypes ?? wsData.serviceTypes ?? []), trimmed],
+    }));
+    setNewServiceType('');
+    setFeedback(null);
+  };
+
+  const handleRemoveServiceType = (st: string) => {
+    if (!canEditWorkspace || serviceTypes.length <= 1) return;
+    setDraft((prev) => ({
+      ...prev,
+      serviceTypes: (prev.serviceTypes ?? wsData.serviceTypes ?? []).filter(
+        (s) => s !== st
+      ),
+    }));
+    setFeedback(null);
+  };
 
   const handleAddSource = () => {
     const trimmed = newSource.trim();
@@ -229,6 +261,7 @@ export function WorkspaceConfigTab() {
         currencyCode,
         timeZone,
         leadSources,
+        serviceTypes,
         leadIntakeEmployeeId,
         confirmCurrencyChange: confirmCurrencyChange ? true : undefined,
       });
@@ -246,6 +279,7 @@ export function WorkspaceConfigTab() {
           timeZone: updated.timeZone,
           ownerEmployeeId: storeWorkspace.ownerEmployeeId,
           leadSources: updated.leadSources,
+          serviceTypes: updated.serviceTypes ?? [],
           leadWebhookKeyMasked: updated.hasWebhookKey
             ? 'Configured (hidden)'
             : undefined,
@@ -424,10 +458,18 @@ export function WorkspaceConfigTab() {
                   setFeedback(null);
                 }}
                 disabled={!canEditWorkspace}
-                options={employeeOptions.map((emp) => ({
-                  value: emp.id,
-                  label: `${emp.fullName} (${emp.email})`,
-                }))}
+                options={employeeOptions
+                  .filter(
+                    (emp) => emp.accountStatus === 'Active' && !emp.isArchived
+                  )
+                  .map((emp) => ({
+                    value: emp.id,
+                    label: emp.email
+                      ? `${emp.fullName} (${emp.email})`
+                      : emp.designation
+                        ? `${emp.fullName} — ${emp.designation}`
+                        : emp.fullName,
+                  }))}
               />
             </div>
           )}
@@ -485,6 +527,54 @@ export function WorkspaceConfigTab() {
                   size="md"
                   icon={<Plus className="h-3.5 w-3.5" />}
                   onClick={handleAddSource}
+                >
+                  Add
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-[12px] font-medium text-[var(--text-secondary)]">
+              Service Types (used by CR &amp; CAPA)
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {serviceTypes.map((st) => (
+                <span
+                  key={st}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-1 text-xs font-medium text-[var(--text-primary)]"
+                >
+                  {st}
+                  {canEditWorkspace && serviceTypes.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveServiceType(st)}
+                      aria-label={`Remove ${st}`}
+                      className="ml-0.5 text-[var(--text-muted)] transition-colors hover:text-[var(--status-lost)] cursor-pointer"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+            {canEditWorkspace && (
+              <div className="mt-2.5 flex max-w-sm gap-2">
+                <Input
+                  id="ws-new-service-type"
+                  type="text"
+                  maxLength={30}
+                  value={newServiceType}
+                  onChange={(e) => setNewServiceType(e.target.value)}
+                  placeholder="Add service type (max 30 chars)..."
+                  wrapperClassName="flex-1"
+                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  icon={<Plus className="h-3.5 w-3.5" />}
+                  onClick={handleAddServiceType}
                 >
                   Add
                 </Button>
@@ -627,9 +717,14 @@ export function WorkspaceConfigTab() {
       </section>
 
       {/* Currency Change Confirmation Modal */}
-      {confirmCurrencyModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4">
-          <div className="w-full max-w-md rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-popover)]">
+      <Modal
+        isOpen={confirmCurrencyModalOpen}
+        onClose={() => setConfirmCurrencyModalOpen(false)}
+        ariaLabel="Confirm Currency Change"
+        isSubmitting={isSaving}
+        maxWidthClassName="max-w-md"
+        panelClassName="rounded-[var(--radius-md)] p-6 shadow-[var(--shadow-popover)]"
+      >
             <div className="flex items-start gap-3">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[var(--status-proposal)]" />
               <div>
@@ -663,14 +758,18 @@ export function WorkspaceConfigTab() {
                 {isSaving ? 'Saving...' : 'Confirm & Save'}
               </Button>
             </div>
-          </div>
-        </div>
-      )}
+      </Modal>
 
       {/* One-time Webhook Key Dialog */}
-      {rotatedKeyDialog && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4">
-          <div className="w-full max-w-md rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-6 shadow-[var(--shadow-popover)]">
+      <Modal
+        isOpen={Boolean(rotatedKeyDialog)}
+        onClose={() => setRotatedKeyDialog(null)}
+        ariaLabel="New Lead Webhook Key"
+        maxWidthClassName="max-w-md"
+        panelClassName="rounded-[var(--radius-md)] p-6 shadow-[var(--shadow-popover)]"
+      >
+        {rotatedKeyDialog && (
+          <>
             <h3 className="text-base font-semibold text-[var(--text-primary)]">
               New Lead Webhook Key
             </h3>
@@ -714,9 +813,9 @@ export function WorkspaceConfigTab() {
                 Done
               </Button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
     </div>
   );
 }

@@ -2,11 +2,18 @@ import crypto from "crypto";
 import { serializeEmployee } from "@/server/auth/serializers";
 import { hashToken } from "@/server/auth/tokens";
 import { AuthContext } from "@/server/auth/withAuth";
-import { AuthAccount, Employee, Workspace } from "@/server/models";
+import {
+  AuthAccount,
+  Capa,
+  Employee,
+  SupportIssue,
+  Workspace,
+} from "@/server/models";
+import { DEFAULT_SERVICE_TYPES } from "@/server/models/Workspace";
 import { requireAction, requireAuthority } from "@/server/rbac";
 import { writeAuditLog } from "@/server/utils/audit";
 import { buildDiff } from "@/server/utils/diff";
-import { NotFoundError, ValidationError } from "@/server/utils/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/server/utils/errors";
 
 export interface WorkspaceSettingsDto {
   id: string;
@@ -16,6 +23,7 @@ export interface WorkspaceSettingsDto {
   currencyCode: string;
   timeZone: string;
   leadSources: string[];
+  serviceTypes: string[];
   leadIntakeEmployeeId?: string;
   hasWebhookKey: boolean;
 }
@@ -38,6 +46,10 @@ export async function getWorkspaceSettings(
     currencyCode: workspace.currencyCode,
     timeZone: workspace.timeZone,
     leadSources: workspace.leadSources,
+    serviceTypes:
+      workspace.serviceTypes && workspace.serviceTypes.length > 0
+        ? workspace.serviceTypes
+        : [...DEFAULT_SERVICE_TYPES],
     leadIntakeEmployeeId: workspace.leadIntakeEmployeeId?.toString(),
     hasWebhookKey: Boolean(workspace.leadWebhookKeyHash),
   };
@@ -51,6 +63,7 @@ export async function updateWorkspaceSettings(
     currencyCode: string;
     timeZone: string;
     leadSources: string[];
+    serviceTypes?: string[];
     leadIntakeEmployeeId: string;
     confirmCurrencyChange?: boolean;
   }
@@ -100,6 +113,37 @@ export async function updateWorkspaceSettings(
   }
   workspace.currencyCode = input.currencyCode;
   workspace.timeZone = input.timeZone;
+  if (input.serviceTypes !== undefined) {
+    const currentTypes =
+      workspace.serviceTypes && workspace.serviceTypes.length > 0
+        ? workspace.serviceTypes
+        : [...DEFAULT_SERVICE_TYPES];
+    const nextSet = new Set(input.serviceTypes);
+    const removed = currentTypes.filter((t) => !nextSet.has(t));
+    if (removed.length > 0) {
+      const [usedIssueCount, usedCapaCount] = await Promise.all([
+        SupportIssue.countDocuments({
+          workspaceId: ctx.workspaceId,
+          serviceType: { $in: removed },
+          isArchived: false,
+        }),
+        Capa.countDocuments({
+          workspaceId: ctx.workspaceId,
+          serviceType: { $in: removed },
+          isArchived: false,
+        }),
+      ]);
+      if (usedIssueCount > 0 || usedCapaCount > 0) {
+        throw new ConflictError(
+          `Cannot remove service type(s) currently used by ${usedIssueCount} active issue(s) and ${usedCapaCount} active CAPA(s): ${removed.join(", ")}`,
+          { removed, usedIssueCount, usedCapaCount },
+          "SERVICE_TYPE_IN_USE"
+        );
+      }
+    }
+    workspace.serviceTypes = input.serviceTypes;
+  }
+
   workspace.leadSources = input.leadSources;
   workspace.leadIntakeEmployeeId = intakeEmployee._id;
   await workspace.save();
@@ -111,6 +155,7 @@ export async function updateWorkspaceSettings(
     "currencyCode",
     "timeZone",
     "leadSources",
+    "serviceTypes",
     "leadIntakeEmployeeId",
   ]);
 
@@ -131,6 +176,10 @@ export async function updateWorkspaceSettings(
     currencyCode: workspace.currencyCode,
     timeZone: workspace.timeZone,
     leadSources: workspace.leadSources,
+    serviceTypes:
+      workspace.serviceTypes && workspace.serviceTypes.length > 0
+        ? workspace.serviceTypes
+        : [...DEFAULT_SERVICE_TYPES],
     leadIntakeEmployeeId: workspace.leadIntakeEmployeeId?.toString(),
     hasWebhookKey: Boolean(workspace.leadWebhookKeyHash),
   };
@@ -184,6 +233,7 @@ export async function updateOwnProfile(
       taskReminders?: boolean;
       dealUpdates?: boolean;
       systemAnnouncements?: boolean;
+      capaAlerts?: boolean;
     };
   }
 ) {
@@ -216,6 +266,10 @@ export async function updateOwnProfile(
       systemAnnouncements:
         input.notificationPreferences.systemAnnouncements ??
         employee.notificationPreferences.systemAnnouncements,
+      capaAlerts:
+        input.notificationPreferences.capaAlerts ??
+        employee.notificationPreferences.capaAlerts ??
+        true,
     };
   }
 

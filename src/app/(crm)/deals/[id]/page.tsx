@@ -43,6 +43,7 @@ import { Button, StatusDot, useToast } from '@/components/ui';
 import { PermissionGate } from '@/components/shared/PermissionGate';
 import { ActivityTimeline } from '@/components/shared/ActivityTimeline';
 import { ArchiveConfirmModal } from '@/components/shared/ArchiveConfirmModal';
+import { Modal } from '@/components/shared/Modal';
 import { DealFormModal } from '@/components/deals/DealFormModal';
 import { DealOutcomeModal } from '@/components/deals/DealOutcomeModal';
 
@@ -795,9 +796,14 @@ function Deal360Content() {
           />
         )}
 
-        {isReopenOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4">
-            <div className="w-full max-w-md rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+        <Modal
+          isOpen={isReopenOpen}
+          onClose={() => setIsReopenOpen(false)}
+          ariaLabel="Reopen Deal"
+          isSubmitting={reopenSubmitting}
+          maxWidthClassName="max-w-md"
+          panelClassName="rounded-[var(--radius-md)] shadow-[var(--shadow-popover)]"
+        >
               <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
                 <h2 className="text-[15px] font-semibold text-[var(--text-primary)]">
                   Reopen Deal
@@ -825,6 +831,7 @@ function Deal360Content() {
                   </label>
                   <select
                     id="reopen-stage-select"
+                    name="reopenStageId"
                     value={reopenStageId}
                     onChange={(e) => setReopenStageId(e.target.value)}
                     className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
@@ -851,9 +858,7 @@ function Deal360Content() {
                   </Button>
                 </div>
               </div>
-            </div>
-          </div>
-        )}
+        </Modal>
 
         {isArchiveOpen && (
           <ArchiveConfirmModal

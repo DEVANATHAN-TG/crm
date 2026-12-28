@@ -1,17 +1,33 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Lock, Mail, KeyRound, AlertCircle } from 'lucide-react';
 import { useAppDispatch } from '@/store/hooks';
 import { authApi, hydrateAuthSession } from '@/lib/api/auth';
-import { ApiError } from '@/lib/api/client';
+import { ApiError, resetLogoutState } from '@/lib/api/client';
 import { Button, Input } from '@/components/ui';
 
-export default function LoginPage() {
+function LoginFormContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const dispatch = useAppDispatch();
+
+  useEffect(() => {
+    resetLogoutState();
+  }, []);
+
+  const reason = searchParams.get('reason');
+  const isActivated = reason === 'activated';
+  const reasonBanner =
+    reason === 'session_expired'
+      ? 'Your session ended. Please sign in again.'
+      : reason === 'session_revoked'
+        ? 'Your account access was changed. Please sign in again.'
+        : isActivated
+          ? 'Account activated, please sign in'
+          : null;
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -75,6 +91,24 @@ export default function LoginPage() {
         </p>
       </div>
 
+      {reasonBanner && !error && (
+        <div
+          role="status"
+          className={`mb-4 flex items-start gap-2 rounded-[var(--radius-sm)] border px-3 py-2.5 text-xs ${
+            isActivated
+              ? 'border-[var(--status-won)]/30 bg-[var(--status-won)]/10 text-[var(--status-won)]'
+              : 'border-amber-200 bg-amber-50 text-amber-900'
+          }`}
+        >
+          <AlertCircle
+            className={`mt-0.5 h-4 w-4 shrink-0 ${
+              isActivated ? 'text-[var(--status-won)]' : 'text-amber-600'
+            }`}
+          />
+          <span>{reasonBanner}</span>
+        </div>
+      )}
+
       {error && (
         <div
           role="alert"
@@ -136,5 +170,17 @@ export default function LoginPage() {
         </Link>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="h-72 animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]" />
+      }
+    >
+      <LoginFormContent />
+    </Suspense>
   );
 }

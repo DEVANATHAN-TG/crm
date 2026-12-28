@@ -5,8 +5,10 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Header } from '@/components/layout/Header';
 import { CommandPalette, ToastProvider } from '@/components/ui';
+import { ErrorBoundary } from '@/components/shared/ErrorBoundary';
 import { authApi, hydrateAuthSession } from '@/lib/api/auth';
 import { registerUnauthorizedHandler } from '@/lib/api/client';
+import { performLogout } from '@/lib/auth/logout';
 import { useAppDispatch, useAppSelector } from '@/store/hooks';
 import { logout } from '@/store/slices/authSlice';
 import { clearPermissions } from '@/store/slices/permissionSlice';
@@ -73,32 +75,32 @@ export default function CrmShellLayout({
   const [isHydrating, setIsHydrating] = useState(!isAuthenticated);
 
   useEffect(() => {
-    return registerUnauthorizedHandler(() => {
-      dispatch(logout());
-      dispatch(clearPermissions());
-      dispatch(clearWorkspace());
-      dispatch(clearEmployees());
-      router.replace('/login');
+    return registerUnauthorizedHandler((reason) => {
+      void performLogout({
+        dispatch,
+        skipLogoutApi: true,
+        redirectTo: `/login?reason=${reason}`,
+      });
     });
-  }, [dispatch, router]);
+  }, [dispatch]);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
 
     async function hydrate() {
       try {
-        const session = await authApi.me();
-        if (!active) return;
+        const session = await authApi.me(controller.signal);
+        if (controller.signal.aborted) return;
         hydrateAuthSession(dispatch, session);
       } catch {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         dispatch(logout());
         dispatch(clearPermissions());
         dispatch(clearWorkspace());
         dispatch(clearEmployees());
-        router.replace('/login');
+        router.replace('/login?reason=session_revoked');
       } finally {
-        if (active) {
+        if (!controller.signal.aborted) {
           setIsHydrating(false);
         }
       }
@@ -109,7 +111,7 @@ export default function CrmShellLayout({
     }
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [dispatch, isAuthenticated, router]);
 
@@ -144,9 +146,11 @@ export default function CrmShellLayout({
             <Header />
           </Suspense>
           <main className="flex-1 overflow-y-auto p-4 sm:p-6">
-            <Suspense fallback={children}>
-              <PageTransitionWrapper>{children}</PageTransitionWrapper>
-            </Suspense>
+            <ErrorBoundary>
+              <Suspense fallback={children}>
+                <PageTransitionWrapper>{children}</PageTransitionWrapper>
+              </Suspense>
+            </ErrorBoundary>
           </main>
         </div>
       </div>

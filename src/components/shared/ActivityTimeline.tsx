@@ -16,6 +16,7 @@ import {
 import { CustomerInteraction, HistoryRecord } from '@/types/crm';
 import { useAppSelector } from '@/store/hooks';
 import { formatDateTime } from '@/lib/formatters';
+import { formatChangeSummary } from '@/lib/auditSummary';
 import { Button } from '@/components/ui';
 
 interface ActivityTimelineProps {
@@ -39,7 +40,9 @@ export function ActivityTimeline({
   onLogInteraction,
   canLogInteraction = true,
 }: ActivityTimelineProps) {
-  const timeZone = useAppSelector((s) => s.workspace.workspace.timeZone);
+  const workspace = useAppSelector((s) => s.workspace.workspace);
+  const timeZone = workspace.timeZone;
+  const currencyCode = workspace.currencyCode;
   const employees = useAppSelector((s) => s.employees.employees);
   const [activeTab, setActiveTab] = useState<'interactions' | 'history'>(
     'interactions'
@@ -162,20 +165,15 @@ export function ActivityTimeline({
                 </div>
                 {(record.previousValue || record.newValue) && (
                   <div className="mt-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-xs text-[var(--text-secondary)]">
-                    {record.previousValue && (
-                      <p className="text-[var(--text-muted)]">
-                        <span className="font-medium">From:</span>{' '}
-                        {record.previousValue}
-                      </p>
-                    )}
-                    {record.newValue && (
-                      <p>
-                        <span className="font-medium text-[var(--text-primary)]">
-                          To:
-                        </span>{' '}
-                        {record.newValue}
-                      </p>
-                    )}
+                    <p>
+                      {formatChangeSummary({
+                        actionType: record.actionType,
+                        previousValue: record.previousValue,
+                        newValue: record.newValue,
+                        currencyCode,
+                        timeZone,
+                      })}
+                    </p>
                   </div>
                 )}
                 <p className="mt-1 text-[11px] text-[var(--text-muted)]">

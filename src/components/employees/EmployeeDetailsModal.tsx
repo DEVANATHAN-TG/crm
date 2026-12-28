@@ -28,6 +28,7 @@ import {
   MODULE_APPLICABLE_ACTIONS,
 } from '@/components/employees/employeeHelpers';
 import { StatusDot, Button } from '@/components/ui';
+import { Modal } from '@/components/shared/Modal';
 import { formatDateTime, formatRelativeTime } from '@/lib/formatters';
 
 interface EmployeeDetailsModalProps {
@@ -93,15 +94,22 @@ export function EmployeeDetailsModal({
     return getDirectReportIds(employee.id, reportingHierarchy, employees).length;
   }, [employee, reportingHierarchy, employees]);
 
-  if (!isOpen || !employee || !empPermissions) return null;
-
-  const isWorkspaceOwner = employee.id === workspace.ownerEmployeeId;
-  const authStatus = authAccount?.status ?? employee.accountStatus;
+  const isWorkspaceOwner = Boolean(
+    employee && employee.id === workspace.ownerEmployeeId
+  );
+  const authStatus = authAccount?.status ?? employee?.accountStatus ?? 'Pending';
   const expired = isActivationExpired(authAccount, now);
 
+  if (!isOpen || !employee || !empPermissions) return null;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4">
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel={employee.fullName}
+      maxWidthClassName="max-h-[90vh] max-w-3xl flex flex-col overflow-hidden"
+      panelClassName="rounded-[var(--radius-md)] shadow-[var(--shadow-popover)]"
+    >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
           <div className="flex items-center gap-3">
@@ -122,7 +130,6 @@ export function EmployeeDetailsModal({
                 )}
               </div>
               <p className="text-xs text-[var(--text-secondary)]">
-                Employee ID: <span className="font-mono">{employee.id}</span> ·{' '}
                 {employee.designation || 'No designation'} (Metadata)
               </p>
             </div>
@@ -338,7 +345,6 @@ export function EmployeeDetailsModal({
             </Link>
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

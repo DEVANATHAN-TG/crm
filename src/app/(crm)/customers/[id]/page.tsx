@@ -58,6 +58,7 @@ import { InteractionModal } from '@/components/shared/InteractionModal';
 import { ArchiveConfirmModal } from '@/components/shared/ArchiveConfirmModal';
 import { CompanyFormModal } from '@/components/customers/CompanyFormModal';
 import { ContactFormModal } from '@/components/customers/ContactFormModal';
+import { CompanyIssuesTab } from '@/components/capa/CompanyIssuesTab';
 
 interface TabDealItem {
   _id?: string;
@@ -97,6 +98,7 @@ function Company360Content() {
   const canAssignCustomers = hasAction(permissions, 'Customers', 'Assign');
   const canDeleteCustomers = hasAction(permissions, 'Customers', 'Delete');
   const canCreateCustomers = hasAction(permissions, 'Customers', 'Create');
+  const canViewCapa = hasAction(permissions, 'Capa', 'View');
 
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
@@ -112,7 +114,7 @@ function Company360Content() {
   const [versionConflict, setVersionConflict] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
 
-  const [activeTab, setActiveTab] = useState<Company360Tab>('contacts');
+  const [activeTab, setActiveTab] = useState<Company360Tab | 'issues'>('contacts');
   const [tabTick, setTabTick] = useState(0);
   const [tabLoading, setTabLoading] = useState(false);
   const [tabForbidden, setTabForbidden] = useState(false);
@@ -174,7 +176,7 @@ function Company360Content() {
   }, [companyId, canViewCustomers, reloadTick]);
 
   useEffect(() => {
-    if (!companyId || !company) return;
+    if (!companyId || !company || activeTab === 'issues') return;
 
     let active = true;
     companiesApi
@@ -452,7 +454,10 @@ function Company360Content() {
             { key: 'deals', label: 'Deals', icon: Briefcase },
             { key: 'tasks', label: 'Tasks', icon: Clock },
             { key: 'activity', label: 'Activity & History', icon: History },
-          ] as Array<{ key: Company360Tab; label: string; icon: React.ComponentType<{ className?: string }> }>
+            ...(canViewCapa
+              ? [{ key: 'issues' as const, label: 'Issues', icon: ShieldAlert }]
+              : []),
+          ] as Array<{ key: Company360Tab | 'issues'; label: string; icon: React.ComponentType<{ className?: string }> }>
         ).map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.key;
@@ -480,7 +485,13 @@ function Company360Content() {
       </div>
 
       {/* Tab Body */}
-      {tabForbidden ? (
+      {activeTab === 'issues' ? (
+        <CompanyIssuesTab
+          companyId={companyId}
+          companyName={company.companyName}
+          timeZone={workspace.timeZone}
+        />
+      ) : tabForbidden ? (
         <div className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
           <ShieldAlert className="mx-auto h-8 w-8 text-[var(--status-lost)]" />
           <p className="mt-2 text-sm font-semibold text-[var(--text-primary)]">

@@ -138,7 +138,8 @@ export function mapTaskDto(dto: BackendTaskDto): TaskWithMeta {
 
 export const tasksApi = {
   listTasks: async (
-    params: ListTasksParams = {}
+    params: ListTasksParams = {},
+    signal?: AbortSignal
   ): Promise<{ items: BackendTaskDto[]; meta: PaginationMeta }> => {
     const qs = new URLSearchParams();
     if (params.page !== undefined) qs.set('page', String(params.page));
@@ -162,7 +163,8 @@ export const tasksApi = {
 
     const query = qs.toString();
     const { data, meta } = await apiClient.getWithMeta<BackendTaskDto[]>(
-      `/api/tasks${query ? `?${query}` : ''}`
+      `/api/tasks${query ? `?${query}` : ''}`,
+      { signal }
     );
 
     return {

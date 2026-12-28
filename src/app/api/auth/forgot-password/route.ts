@@ -32,5 +32,16 @@ export const POST = apiHandler(async (req) => {
   // TODO: Integrate transactional email service to send password reset link
   console.log("[AUTH] Password reset link:", resetLink);
 
+  // Security guard: NEVER expose reset links in production responses
+  if (
+    process.env.NODE_ENV !== "production" &&
+    process.env.EXPOSE_DEV_LINKS === "true"
+  ) {
+    return ok({
+      ...GENERIC_RESPONSE,
+      devResetUrl: resetLink,
+    });
+  }
+
   return ok(GENERIC_RESPONSE);
 });

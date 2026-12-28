@@ -33,6 +33,8 @@ import { Pagination } from '@/components/shared/Pagination';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { LeadFormModal } from '@/components/leads/LeadFormModal';
 import { ConvertLeadModal } from '@/components/leads/ConvertLeadModal';
+import { MutationBanner } from '@/components/shared/MutationBanner';
+import { useMutationFeedback } from '@/hooks/useMutationFeedback';
 import {
   Button,
   Input,
@@ -84,6 +86,7 @@ function LeadsListContent() {
   const canCreateLeads = hasAction(permissions, 'Leads', 'Create');
   const canEditLeads = hasAction(permissions, 'Leads', 'Edit');
   const canDeleteLeads = hasAction(permissions, 'Leads', 'Delete');
+  const canExport = hasAction(permissions, 'Leads', 'Export');
   const canCreateCustomer = hasAction(permissions, 'Customers', 'Create');
 
   const [savedView, setSavedView] = useState<SavedView>('all');
@@ -108,6 +111,8 @@ function LeadsListContent() {
     version: number;
   } | null>(null);
   const [convertTarget, setConvertTarget] = useState<Lead | null>(null);
+  const { bannerError, clearBannerError, reportError, reportSuccess } =
+    useMutationFeedback();
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -194,19 +199,14 @@ function LeadsListContent() {
     try {
       if (lead.isArchived) {
         await leadsApi.restoreLead(lead.id);
-        toast({ title: `Restored "${lead.fullName}"`, variant: 'success' });
+        reportSuccess(`Restored "${lead.fullName}"`);
       } else {
         await leadsApi.archiveLead(lead.id);
-        toast({ title: `Archived "${lead.fullName}"`, variant: 'success' });
+        reportSuccess(`Archived "${lead.fullName}"`);
       }
       reload();
     } catch (err) {
-      toast({
-        title: 'Action failed',
-        description:
-          err instanceof ApiError ? err.message : 'Unable to update lead.',
-        variant: 'error',
-      });
+      reportError(err, 'Unable to update lead.', 'Action failed');
     }
   };
 
@@ -472,14 +472,16 @@ function LeadsListContent() {
         subtitle="Capture, qualify, and convert inbound and outbound inquiries."
         primaryAction={
           <div className="flex items-center gap-2">
-            <Button
-              variant="secondary"
-              size="md"
-              icon={<Download className="h-3.5 w-3.5" />}
-              onClick={() => void handleExportCsv()}
-            >
-              Export CSV
-            </Button>
+            {canExport && (
+              <Button
+                variant="secondary"
+                size="md"
+                icon={<Download className="h-3.5 w-3.5" />}
+                onClick={() => void handleExportCsv()}
+              >
+                Export CSV
+              </Button>
+            )}
             {canCreateLeads && (
               <Button
                 variant="primary"
@@ -496,6 +498,8 @@ function LeadsListContent() {
           </div>
         }
       />
+
+      <MutationBanner message={bannerError} onDismiss={clearBannerError} />
 
       {/* Saved views */}
       <div className="inline-flex rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5 text-xs">

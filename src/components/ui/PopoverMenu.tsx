@@ -218,6 +218,9 @@ export function PopoverMenu({
               <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
               <input
                 ref={searchInputRef}
+                id="popover-search"
+                name="popoverSearch"
+                aria-label={searchPlaceholder}
                 type="text"
                 value={query}
                 onChange={(e) => {

@@ -6,6 +6,7 @@ import { Deal } from '@/types/crm';
 import { formatCurrency } from '@/lib/formatters';
 import { useAppSelector } from '@/store/hooks';
 import { Button, Textarea } from '@/components/ui';
+import { Modal } from '@/components/shared/Modal';
 
 interface DealOutcomeModalProps {
   isOpen: boolean;
@@ -52,8 +53,13 @@ export function DealOutcomeModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4">
-      <div className="w-full max-w-md rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel={outcome === 'Lost' ? 'Lost Deal' : 'Won Deal'}
+      maxWidthClassName="max-w-md"
+      panelClassName="rounded-[var(--radius-md)] shadow-[var(--shadow-popover)]"
+    >
         <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div
@@ -118,7 +124,7 @@ export function DealOutcomeModal({
           {outcome === 'Lost' ? (
             <div className="space-y-3">
               <Textarea
-                label="Lost Title *"
+                label="Lost Title"
                 required
                 rows={2}
                 value={lostTitle}
@@ -154,7 +160,6 @@ export function DealOutcomeModal({
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

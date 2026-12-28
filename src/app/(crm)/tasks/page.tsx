@@ -178,10 +178,12 @@ function TasksPageContent() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [isConflict, setIsConflict] = useState(false);
 
+  const isAuthenticated = useAppSelector((s) => s.auth.isAuthenticated);
+
   // Load Focus Board using 4 backend segment queries
   useEffect(() => {
-    if (!canView || viewMode !== 'board') return;
-    let active = true;
+    if (!isAuthenticated || !canView || viewMode !== 'board') return;
+    const controller = new AbortController();
 
     const shared = {
       limit: 50,
@@ -192,13 +194,13 @@ function TasksPageContent() {
     };
 
     Promise.all([
-      tasksApi.listTasks({ ...shared, segment: 'overdue' }),
-      tasksApi.listTasks({ ...shared, segment: 'today' }),
-      tasksApi.listTasks({ ...shared, segment: 'upcoming' }),
-      tasksApi.listTasks({ ...shared, segment: 'completed' }),
+      tasksApi.listTasks({ ...shared, segment: 'overdue' }, controller.signal),
+      tasksApi.listTasks({ ...shared, segment: 'today' }, controller.signal),
+      tasksApi.listTasks({ ...shared, segment: 'upcoming' }, controller.signal),
+      tasksApi.listTasks({ ...shared, segment: 'completed' }, controller.signal),
     ])
       .then(([overdueRes, todayRes, upcomingRes, completedRes]) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setBoard({
           overdue: {
             items: overdueRes.items.map(mapTaskDto),
@@ -221,7 +223,7 @@ function TasksPageContent() {
         setBoardForbidden(false);
       })
       .catch((err) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         if (err instanceof ApiError && err.status === 403) {
           setBoardForbidden(true);
         } else if (err instanceof ApiError) {
@@ -231,13 +233,14 @@ function TasksPageContent() {
         }
       })
       .finally(() => {
-        if (active) setBoardLoading(false);
+        if (!controller.signal.aborted) setBoardLoading(false);
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [
+    isAuthenticated,
     canView,
     viewMode,
     priorityFilter,
@@ -248,29 +251,32 @@ function TasksPageContent() {
 
   // Load Table View
   useEffect(() => {
-    if (!canView || viewMode !== 'table') return;
-    let active = true;
+    if (!isAuthenticated || !canView || viewMode !== 'table') return;
+    const controller = new AbortController();
 
     tasksApi
-      .listTasks({
-        page: tablePage,
-        limit: tableLimit,
-        segment: segment || undefined,
-        status: (statusFilter || undefined) as TaskItem['status'] | undefined,
-        priority: (priorityFilter || undefined) as TaskItem['priority'] | undefined,
-        taskType: (typeFilter || undefined) as TaskItem['taskType'] | undefined,
-        assignedEmployeeId: ownerFilter || undefined,
-        isArchived: showArchived,
-      })
+      .listTasks(
+        {
+          page: tablePage,
+          limit: tableLimit,
+          segment: segment || undefined,
+          status: (statusFilter || undefined) as TaskItem['status'] | undefined,
+          priority: (priorityFilter || undefined) as TaskItem['priority'] | undefined,
+          taskType: (typeFilter || undefined) as TaskItem['taskType'] | undefined,
+          assignedEmployeeId: ownerFilter || undefined,
+          isArchived: showArchived,
+        },
+        controller.signal
+      )
       .then((res) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setTableItems(res.items.map(mapTaskDto));
         setTableTotal(res.meta.total);
         setTableError(null);
         setTableForbidden(false);
       })
       .catch((err) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         if (err instanceof ApiError && err.status === 403) {
           setTableForbidden(true);
         } else if (err instanceof ApiError) {
@@ -280,13 +286,14 @@ function TasksPageContent() {
         }
       })
       .finally(() => {
-        if (active) setTableLoading(false);
+        if (!controller.signal.aborted) setTableLoading(false);
       });
 
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [
+    isAuthenticated,
     canView,
     viewMode,
     tablePage,
@@ -569,6 +576,8 @@ function TasksPageContent() {
         render: (item) =>
           canEdit && !item.task.isArchived ? (
             <select
+              id={`task-status-${item.task.id}`}
+              name={`task-status-${item.task.id}`}
               aria-label={`Status for ${item.task.taskTitle}`}
               value={item.task.status}
               onChange={(e) =>
@@ -609,6 +618,8 @@ function TasksPageContent() {
         render: (item) =>
           canAssign && !item.task.isArchived ? (
             <select
+              id={`task-assignee-${item.task.id}`}
+              name={`task-assignee-${item.task.id}`}
               aria-label={`Assignee for ${item.task.taskTitle}`}
               value={item.task.assignedEmployeeId}
               onChange={(e) => void handleAssigneeChange(item, e.target.value)}
@@ -794,6 +805,8 @@ function TasksPageContent() {
         {/* Filters */}
         <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3">
           <select
+            id="tasks-priority-filter"
+            name="priorityFilter"
             aria-label="Filter by priority"
             value={priorityFilter}
             onChange={(e) => {
@@ -813,6 +826,8 @@ function TasksPageContent() {
           </select>
 
           <select
+            id="tasks-type-filter"
+            name="typeFilter"
             aria-label="Filter by type"
             value={typeFilter}
             onChange={(e) => {
@@ -829,6 +844,8 @@ function TasksPageContent() {
           </select>
 
           <select
+            id="tasks-owner-filter"
+            name="ownerFilter"
             aria-label="Filter by assignee"
             value={ownerFilter}
             onChange={(e) => {
@@ -850,6 +867,8 @@ function TasksPageContent() {
           {viewMode === 'table' && (
             <>
               <select
+                id="tasks-status-filter"
+                name="statusFilter"
                 aria-label="Filter by status"
                 value={statusFilter}
                 onChange={(e) => {
@@ -867,8 +886,13 @@ function TasksPageContent() {
                 ))}
               </select>
 
-              <label className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)] cursor-pointer">
+              <label
+                htmlFor="tasks-show-archived"
+                className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)] cursor-pointer"
+              >
                 <input
+                  id="tasks-show-archived"
+                  name="showArchived"
                   type="checkbox"
                   checked={showArchived}
                   onChange={(e) => {

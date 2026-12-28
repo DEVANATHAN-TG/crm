@@ -7,8 +7,10 @@ import {
   AlertTriangle,
   Archive,
   ArrowLeft,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Edit3,
   GitBranch,
   KeyRound,
@@ -40,17 +42,21 @@ import {
   ModulePermissionRule,
   ReportingHierarchy,
   UserPermissions,
+  VisibilityScope,
 } from '@/types/crm';
 import { useAppSelector } from '@/store/hooks';
 import { auditApi, AuditExplorerEventDto } from '@/lib/api/audit';
 import {
   buildEmptyZeroInheritancePermissions,
   getDirectReportIds,
+  getScope,
   getSubordinateIds,
   hasAction,
   hasAuthority,
   isActivationExpired,
   selectCurrentPermissions,
+  VISIBILITY_SCOPE_LABELS,
+  VISIBILITY_SCOPE_ORDER,
   wouldCreateHierarchyCycle,
 } from '@/store/rbac';
 import {
@@ -64,9 +70,15 @@ import { formatDateTime, formatRelativeTime } from '@/lib/formatters';
 import { StatusDot, Button } from '@/components/ui';
 import { StatusBadge } from '@/components/shared/StatusBadge';
 import { ArchiveConfirmModal } from '@/components/shared/ArchiveConfirmModal';
+import { Modal } from '@/components/shared/Modal';
 
 type DetailTab = 'overview' | 'permissions' | 'hierarchy' | 'audit';
-type AuthAccountAction = 'Activate' | 'Deactivate' | 'ResetFailedAttempts' | 'ResendInvite';
+type AuthAccountAction =
+  | 'Activate'
+  | 'Deactivate'
+  | 'ResetFailedAttempts'
+  | 'ResendInvite'
+  | 'ResetLogin';
 
 const BACKEND_ALLOWED_ACTIONS: readonly ActionPermission[] = [
   'View',
@@ -105,6 +117,8 @@ function EmployeeDetailContent() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isForbiddenError, setIsForbiddenError] = useState(false);
+  const [isScopeForbidden, setIsScopeForbidden] = useState(false);
+  const [canViewTargetPermissions, setCanViewTargetPermissions] = useState(false);
   const [versionConflict, setVersionConflict] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -129,6 +143,7 @@ function EmployeeDetailContent() {
     setIsLoading(true);
     setLoadError(null);
     setIsForbiddenError(false);
+    setIsScopeForbidden(false);
     setVersionConflict(false);
     setReloadTick((t) => t + 1);
   }, []);
@@ -151,20 +166,27 @@ function EmployeeDetailContent() {
         setIsOwnerTargetFlag(mapped.isWorkspaceOwner);
         setLoadError(null);
         setIsForbiddenError(false);
+        setIsScopeForbidden(false);
 
         if (mapped.permissions) {
           setCurrentPermissions(mapped.permissions);
+          setCanViewTargetPermissions(true);
         } else if (canManagePermissions) {
           try {
             const perms = await employeesApi.getPermissions(employeeId);
-            if (active) setCurrentPermissions(perms);
+            if (active) {
+              setCurrentPermissions(perms);
+              setCanViewTargetPermissions(true);
+            }
           } catch {
             if (active) {
               setCurrentPermissions(buildEmptyZeroInheritancePermissions(employeeId));
+              setCanViewTargetPermissions(false);
             }
           }
         } else {
           setCurrentPermissions(buildEmptyZeroInheritancePermissions(employeeId));
+          setCanViewTargetPermissions(false);
         }
 
         const flat = flattenHierarchyNodes(hierarchyRes.nodes);
@@ -176,7 +198,11 @@ function EmployeeDetailContent() {
       .catch((err) => {
         if (!active) return;
         if (err instanceof ApiError) {
-          if (err.status === 403) {
+          if (err.status === 403 && err.code === 'FORBIDDEN_SCOPE') {
+            setEmployee(null);
+            setIsScopeForbidden(true);
+          } else if (err.status === 403) {
+            setEmployee(null);
             setIsForbiddenError(true);
           } else if (err.status === 404) {
             setEmployee(null);
@@ -201,7 +227,8 @@ function EmployeeDetailContent() {
     [hierarchyEmployees, employeeOptions]
   );
 
-  const canAccessThisEmployee = Boolean(employee) && !isForbiddenError;
+  const canAccessThisEmployee =
+    Boolean(employee) && !isForbiddenError && !isScopeForbidden;
 
   // Local editable permission draft
   const [draftPermsOverride, setDraftPermsOverride] =
@@ -233,6 +260,13 @@ function EmployeeDetailContent() {
       : (employee?.supervisorEmployeeId ?? '');
 
   const [archiveModalOpen, setArchiveModalOpen] = useState(false);
+  const [linkDialog, setLinkDialog] = useState<{
+    title: string;
+    url: string;
+    expiresAt: string;
+  } | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [matrixError, setMatrixError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -315,8 +349,8 @@ function EmployeeDetailContent() {
     let active = true;
     auditApi
       .getExplorer('Employee', employeeId)
-      .then((events) => {
-        if (active) setEmployeeAuditLogs(events.slice(0, 15));
+      .then((res) => {
+        if (active) setEmployeeAuditLogs(res.events.slice(0, 15));
       })
       .catch(() => {
         if (active) setEmployeeAuditLogs([]);
@@ -411,18 +445,44 @@ function EmployeeDetailContent() {
     });
   };
 
+  const handleScopeChange = (mod: ModuleKey, nextScope: VisibilityScope) => {
+    if (!canManagePermissions || draftPerms.isWorkspaceOwner) return;
+    setMatrixError(null);
+    setDraftPermsOverride((prev) => {
+      const base =
+        prev && prev.employeeId === employeeId ? prev : currentPermissions;
+      const rule = base.modulePermissions[mod] ?? {
+        actions: [],
+        scope: 'OwnRecords',
+      };
+      return {
+        ...base,
+        modulePermissions: {
+          ...base.modulePermissions,
+          [mod]: {
+            ...rule,
+            scope: nextScope,
+          },
+        },
+      };
+    });
+  };
+
   const handleGrantAll = () => {
     if (!canManagePermissions || draftPerms.isWorkspaceOwner) return;
+    setMatrixError(null);
     setDraftPermsOverride(buildFullCustomPermissions(employeeId));
   };
 
   const handleRevokeAll = () => {
     if (!canManagePermissions || draftPerms.isWorkspaceOwner) return;
+    setMatrixError(null);
     setDraftPermsOverride(buildEmptyZeroInheritancePermissions(employeeId));
   };
 
   const handleSavePermissions = async () => {
     if (!canManagePermissions || draftPerms.isWorkspaceOwner) return;
+    setMatrixError(null);
     const cleanedPerms = sanitizeModulePermissions(draftPerms);
     const backendModulePerms = ALL_MODULES.reduce<
       Record<ModuleKey, ModulePermissionRule>
@@ -452,10 +512,10 @@ function EmployeeDetailContent() {
         'Zero-inheritance permissions saved successfully.'
       );
     } catch (err) {
-      showFeedback(
-        'error',
-        err instanceof ApiError ? err.message : 'Failed to save permissions.'
-      );
+      const message =
+        err instanceof ApiError ? err.message : 'Failed to save permissions.';
+      setMatrixError(message);
+      showFeedback('error', message);
     }
   };
 
@@ -467,17 +527,35 @@ function EmployeeDetailContent() {
     }
 
     try {
-      if (action === 'ResendInvite') {
-        const res = await employeesApi.createLoginAccount(employee.id, 'Resend');
+      if (action === 'ResendInvite' || action === 'ResetLogin') {
+        const apiAction = action === 'ResendInvite' ? 'Resend' : 'Reset';
+        const res = await employeesApi.createLoginAccount(
+          employee.id,
+          apiAction
+        );
+        if (res.activateUrl) {
+          setCopiedLink(false);
+          setLinkDialog({
+            title:
+              action === 'ResendInvite'
+                ? 'Invitation Link Regenerated'
+                : 'Password Reset Link Generated',
+            url: res.activateUrl,
+            expiresAt: res.expiresAt,
+          });
+        }
         showFeedback(
           'success',
-          res.activateUrl
-            ? `Invitation resent. Dev link: ${res.activateUrl}`
-            : 'Invitation resent with a fresh 48h activation window.'
+          action === 'ResendInvite'
+            ? 'Invitation resent with a fresh 48h activation window.'
+            : 'Password reset link generated.'
         );
       } else {
         await employeesApi.updateLoginAccount(employee.id, action);
-        const labels: Record<Exclude<AuthAccountAction, 'ResendInvite'>, string> = {
+        const labels: Record<
+          Exclude<AuthAccountAction, 'ResendInvite' | 'ResetLogin'>,
+          string
+        > = {
           Activate: 'Auth account activated.',
           Deactivate: 'Auth account deactivated.',
           ResetFailedAttempts: 'Failed login attempts reset to 0.',
@@ -602,6 +680,30 @@ function EmployeeDetailContent() {
     );
   }
 
+  if (isScopeForbidden) {
+    return (
+      <div className="mx-auto max-w-3xl py-12">
+        <div className="rounded-[var(--radius-md)] border border-amber-200 bg-amber-50 p-6 text-center">
+          <Lock className="mx-auto h-10 w-10 text-amber-600" />
+          <h1 className="mt-3 text-lg font-bold text-[var(--text-primary)]">
+            Access Restricted
+          </h1>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            Your current visibility scope does not grant permission to view this
+            employee profile.
+          </p>
+          <Link
+            href="/employees"
+            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-foreground)] hover:bg-[var(--accent-hover)] active:bg-[var(--accent-pressed)]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Employees
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   // Gate 2: Not found
   if (!employee) {
     return (
@@ -687,7 +789,6 @@ function EmployeeDetailContent() {
               )}
             </div>
             <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              Employee ID: <span className="font-mono">{employee.id}</span> ·{' '}
               {employee.designation || 'No designation'}
             </p>
           </div>
@@ -819,10 +920,15 @@ function EmployeeDetailContent() {
               <form onSubmit={handleSaveProfile} className="mt-4 space-y-3">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
+                    <label
+                      htmlFor="emp-profile-fullname"
+                      className="mb-1 block text-xs font-medium text-[var(--text-primary)]"
+                    >
                       Full Name
                     </label>
                     <input
+                      id="emp-profile-fullname"
+                      name="fullName"
                       type="text"
                       required
                       value={profileForm.fullName}
@@ -836,10 +942,15 @@ function EmployeeDetailContent() {
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
+                    <label
+                      htmlFor="emp-profile-email"
+                      className="mb-1 block text-xs font-medium text-[var(--text-primary)]"
+                    >
                       Email
                     </label>
                     <input
+                      id="emp-profile-email"
+                      name="email"
                       type="email"
                       required
                       disabled={isOwnerEmployee}
@@ -856,10 +967,15 @@ function EmployeeDetailContent() {
                     )}
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
+                    <label
+                      htmlFor="emp-profile-phone"
+                      className="mb-1 block text-xs font-medium text-[var(--text-primary)]"
+                    >
                       Phone
                     </label>
                     <input
+                      id="emp-profile-phone"
+                      name="phone"
                       type="tel"
                       value={profileForm.phone}
                       onChange={(e) =>
@@ -869,10 +985,15 @@ function EmployeeDetailContent() {
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
+                    <label
+                      htmlFor="emp-profile-dept"
+                      className="mb-1 block text-xs font-medium text-[var(--text-primary)]"
+                    >
                       Department
                     </label>
                     <input
+                      id="emp-profile-dept"
+                      name="department"
                       type="text"
                       value={profileForm.department}
                       onChange={(e) =>
@@ -885,10 +1006,15 @@ function EmployeeDetailContent() {
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-[var(--text-primary)]">
+                    <label
+                      htmlFor="emp-profile-designation"
+                      className="mb-1 block text-xs font-medium text-[var(--text-primary)]"
+                    >
                       Designation (Metadata)
                     </label>
                     <input
+                      id="emp-profile-designation"
+                      name="designation"
                       type="text"
                       value={profileForm.designation}
                       onChange={(e) =>
@@ -1027,9 +1153,6 @@ function EmployeeDetailContent() {
                     </dt>
                     <dd className="mt-1 flex items-center gap-2">
                       <StatusBadge status={authAccount.status} />
-                      <span className="font-mono text-xs text-[var(--text-secondary)]">
-                        {authAccount.id}
-                      </span>
                     </dd>
                   </div>
 
@@ -1159,6 +1282,17 @@ function EmployeeDetailContent() {
                         <RefreshCw className="h-3.5 w-3.5" />
                         Resend Invite
                       </button>
+
+                      {authAccount.status === 'Pending' && (
+                        <button
+                          type="button"
+                          onClick={() => handleAuthAction('ResetLogin')}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-subtle)]"
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          Reset Login
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <p className="text-xs text-[var(--text-secondary)]">
@@ -1183,7 +1317,7 @@ function EmployeeDetailContent() {
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[var(--border)] pb-4">
             <div>
               <h2 className="text-base font-bold text-[var(--text-primary)]">
-                Permission
+                Permissions
               </h2>
               <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                 Explicit per-module action permissions for{' '}
@@ -1223,98 +1357,194 @@ function EmployeeDetailContent() {
             )}
           </div>
 
-          {draftPerms.isWorkspaceOwner && (
-            <div className="mt-3 flex items-center gap-2 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-tint)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent-text)]">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--accent-text)]" />
+          {!canViewTargetPermissions ? (
+            <div className="mt-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+              <Lock className="h-4 w-4 shrink-0 text-amber-600" />
               <span>
-                Workspace Owner has full unrestricted access across all 10
-                modules and special authorities.
-              </span>
-            </div>
-          )}
-
-          {!canManagePermissions && !draftPerms.isWorkspaceOwner && (
-            <div className="mt-3 flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
-              <Lock className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
-              <span>
-                Read-only view. Editing requires{' '}
+                You do not have permission to view this employee&apos;s
+                permissions. Viewing another employee&apos;s permissions requires{' '}
                 <span className="font-semibold">
                   Manage Employee Permissions
                 </span>{' '}
                 authority.
               </span>
             </div>
-          )}
+          ) : (
+            <>
+              {draftPerms.isWorkspaceOwner && (
+                <div className="mt-3 flex items-center gap-2 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-tint)] px-3.5 py-2.5 text-xs font-medium text-[var(--accent-text)]">
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--accent-text)]" />
+                  <span>
+                    Workspace Owner has full unrestricted access across all 10
+                    modules and special authorities.
+                  </span>
+                </div>
+              )}
 
-          {/* Matrix Table */}
-          <div className="mt-4 overflow-x-auto rounded-lg border border-[var(--border)]">
-            <table className="min-w-full divide-y divide-[var(--border)] text-left text-xs">
-              <thead className="bg-[var(--surface-subtle)]">
-                <tr>
-                  <th className="px-4 py-3 font-semibold text-[var(--text-primary)]">
-                    Module
-                  </th>
-                  {ALL_PERMISSION_ACTIONS.map((action) => (
-                    <th
-                      key={action}
-                      className="px-2.5 py-3 text-center font-semibold text-[var(--text-primary)]"
-                    >
-                      {action}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
-                {ALL_MODULES.map((mod) => {
-                  const rule = draftPerms.modulePermissions[mod] ?? {
-                    actions: [],
-                    scope: 'OwnRecords',
-                  };
-                  const isReadOnly =
-                    !canManagePermissions || draftPerms.isWorkspaceOwner;
+              {!canManagePermissions && !draftPerms.isWorkspaceOwner && (
+                <div className="mt-3 flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
+                  <Lock className="h-4 w-4 shrink-0 text-[var(--text-muted)]" />
+                  <span>
+                    Read-only view. Editing requires{' '}
+                    <span className="font-semibold">
+                      Manage Employee Permissions
+                    </span>{' '}
+                    authority.
+                  </span>
+                </div>
+              )}
 
-                  return (
-                    <tr key={mod} className="hover:bg-[var(--surface-subtle)]/70">
-                      <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">
-                        {mod}
-                      </td>
-                      {ALL_PERMISSION_ACTIONS.map((action) => {
-                        const isApplicable =
-                          MODULE_APPLICABLE_ACTIONS[mod].includes(action);
-                        if (!isApplicable) {
-                          return (
-                            <td key={action} className="px-2.5 py-3 text-center">
-                              <span
-                                aria-label="Not applicable"
-                                className="select-none text-slate-300"
-                              >
-                                —
-                              </span>
-                            </td>
-                          );
-                        }
-                        const checked =
-                          draftPerms.isWorkspaceOwner ||
-                          rule.actions.includes(action);
-                        return (
-                          <td key={action} className="px-2.5 py-3 text-center">
-                            <input
-                              type="checkbox"
-                              aria-label={`${mod} ${action}`}
-                              checked={checked}
-                              disabled={isReadOnly}
-                              onChange={() => handleToggleAction(mod, action)}
-                              className="h-4 w-4 rounded border-[var(--border-strong)] text-[var(--accent)] focus:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60"
-                            />
-                          </td>
-                        );
-                      })}
+              {matrixError && (
+                <div
+                  role="alert"
+                  className="mt-3 flex items-center gap-2 rounded-lg border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-3.5 py-2.5 text-xs text-[var(--status-lost)]"
+                >
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>{matrixError}</span>
+                </div>
+              )}
+
+              {/* Matrix Table */}
+              <div className="mt-4 overflow-x-auto rounded-lg border border-[var(--border)]">
+                <table className="min-w-full divide-y divide-[var(--border)] text-left text-xs">
+                  <thead className="bg-[var(--surface-subtle)]">
+                    <tr>
+                      <th className="px-4 py-3 font-semibold text-[var(--text-primary)]">
+                        Module
+                      </th>
+                      {ALL_PERMISSION_ACTIONS.map((action) => (
+                        <th
+                          key={action}
+                          className="px-2.5 py-3 text-center font-semibold text-[var(--text-primary)]"
+                        >
+                          {action}
+                        </th>
+                      ))}
+                      <th className="px-4 py-3 font-semibold text-[var(--text-primary)]">
+                        Visibility Scope
+                      </th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)] bg-[var(--surface)]">
+                    {ALL_MODULES.map((mod) => {
+                      const rule = draftPerms.modulePermissions[mod] ?? {
+                        actions: [],
+                        scope: 'OwnRecords',
+                      };
+                      const isReadOnly =
+                        !canManagePermissions || draftPerms.isWorkspaceOwner;
+                      const callerMaxScope: VisibilityScope =
+                        permissions.isWorkspaceOwner
+                          ? 'AllWorkspaceRecords'
+                          : getScope(permissions, mod);
+                      const callerMaxIdx =
+                        VISIBILITY_SCOPE_ORDER.indexOf(callerMaxScope);
+                      const hasRestrictedScopes =
+                        !permissions.isWorkspaceOwner &&
+                        callerMaxIdx < VISIBILITY_SCOPE_ORDER.length - 1;
+                      const noActionsEnabled =
+                        !draftPerms.isWorkspaceOwner &&
+                        rule.actions.length === 0;
+                      const scopeDisabled = isReadOnly || noActionsEnabled;
+                      const effectiveScope: VisibilityScope =
+                        draftPerms.isWorkspaceOwner
+                          ? 'AllWorkspaceRecords'
+                          : rule.scope;
+
+                      return (
+                        <tr key={mod} className="hover:bg-[var(--surface-subtle)]/70">
+                          <td className="px-4 py-3 font-semibold text-[var(--text-primary)]">
+                            {mod === 'Capa' ? 'CR & CAPA' : mod}
+                          </td>
+                          {ALL_PERMISSION_ACTIONS.map((action) => {
+                            const isApplicable =
+                              MODULE_APPLICABLE_ACTIONS[mod].includes(action);
+                            if (!isApplicable) {
+                              return (
+                                <td key={action} className="px-2.5 py-3 text-center">
+                                  <span
+                                    aria-label="Not applicable"
+                                    className="select-none text-slate-300"
+                                  >
+                                    —
+                                  </span>
+                                </td>
+                              );
+                            }
+                            const checked =
+                              draftPerms.isWorkspaceOwner ||
+                              rule.actions.includes(action);
+                            return (
+                              <td key={action} className="px-2.5 py-3 text-center">
+                                <input
+                                  type="checkbox"
+                                  id={`perm-${mod}-${action}`}
+                                  name={`perm-${mod}-${action}`}
+                                  aria-label={`${mod} ${action}`}
+                                  checked={checked}
+                                  disabled={isReadOnly}
+                                  onChange={() => handleToggleAction(mod, action)}
+                                  className="h-4 w-4 rounded border-[var(--border-strong)] text-[var(--accent)] focus:ring-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60"
+                                />
+                              </td>
+                            );
+                          })}
+                          <td className="px-4 py-2.5">
+                            <div className="flex items-center gap-1.5">
+                              <select
+                                id={`scope-${mod}`}
+                                name={`scope-${mod}`}
+                                aria-label={`${mod} Visibility Scope`}
+                                value={effectiveScope}
+                                disabled={scopeDisabled}
+                                onChange={(e) =>
+                                  handleScopeChange(
+                                    mod,
+                                    e.target.value as VisibilityScope
+                                  )
+                                }
+                                className="h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 text-xs text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none disabled:cursor-not-allowed disabled:bg-[var(--surface-subtle)] disabled:opacity-60"
+                              >
+                                {VISIBILITY_SCOPE_ORDER.map((sc, idx) => {
+                                  const aboveCaller =
+                                    !permissions.isWorkspaceOwner &&
+                                    idx > callerMaxIdx;
+                                  return (
+                                    <option
+                                      key={sc}
+                                      value={sc}
+                                      disabled={aboveCaller}
+                                    >
+                                      {aboveCaller
+                                        ? `🔒 ${VISIBILITY_SCOPE_LABELS[sc]}`
+                                        : VISIBILITY_SCOPE_LABELS[sc]}
+                                    </option>
+                                  );
+                                })}
+                              </select>
+                              {hasRestrictedScopes && (
+                                <span
+                                  title={`Bounded delegation: capped at ${VISIBILITY_SCOPE_LABELS[callerMaxScope]}`}
+                                  className="text-[var(--text-muted)]"
+                                >
+                                  <Lock className="h-3.5 w-3.5" />
+                                </span>
+                              )}
+                            </div>
+                            {noActionsEnabled && !isReadOnly && (
+                              <p className="mt-0.5 text-[10px] text-[var(--text-muted)]">
+                                Enable an action to set scope
+                              </p>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </section>
       )}
 
@@ -1376,6 +1606,7 @@ function EmployeeDetailContent() {
                 <div className="mt-1.5 flex flex-wrap items-center gap-2">
                   <select
                     id="reporting-manager-select"
+                    name="supervisorEmployeeId"
                     value={selectedManagerId}
                     disabled={!canManageHierarchy}
                     onChange={(e) =>
@@ -1561,6 +1792,82 @@ function EmployeeDetailContent() {
         entityName={employee.fullName}
         isCurrentlyArchived={employee.isArchived}
       />
+
+      <Modal
+        isOpen={Boolean(linkDialog)}
+        onClose={() => setLinkDialog(null)}
+        ariaLabel={linkDialog?.title ?? 'Account link'}
+        maxWidthClassName="max-w-md"
+        panelClassName="rounded-[var(--radius-md)] p-6 shadow-[var(--shadow-popover)]"
+      >
+        {linkDialog && (
+          <div className="space-y-4">
+            <div>
+              <h3 className="text-base font-semibold text-[var(--text-primary)]">
+                {linkDialog.title}
+              </h3>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                Share this link with <strong>{employee.fullName}</strong>. Any
+                previous link has been invalidated.
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <label
+                htmlFor="employee-action-link"
+                className="block text-xs font-medium text-[var(--text-secondary)]"
+              >
+                One-time link
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="employee-action-link"
+                  name="actionLink"
+                  type="text"
+                  readOnly
+                  value={linkDialog.url}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="h-9 min-w-0 flex-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 font-mono text-xs text-[var(--text-primary)] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(linkDialog.url);
+                    setCopiedLink(true);
+                    setTimeout(() => setCopiedLink(false), 1500);
+                  }}
+                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  {copiedLink ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-[var(--status-won)]" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy
+                    </>
+                  )}
+                </button>
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Expires:{' '}
+                {formatDateTime(linkDialog.expiresAt, workspace.timeZone)}
+              </p>
+            </div>
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => setLinkDialog(null)}
+              >
+                Done
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

@@ -24,11 +24,13 @@ export interface EmployeeListItemDto {
     taskReminders: boolean;
     dealUpdates: boolean;
     systemAnnouncements: boolean;
+    capaAlerts: boolean;
   };
   version: number;
   createdAt: string;
   updatedAt: string;
   accountStatus: 'Pending' | 'Active' | 'Deactivated' | null;
+  lastLoginAt?: string | null;
   supervisorEmployeeId: string | null;
   inviteExpired: boolean;
 }
@@ -94,6 +96,7 @@ export function mapListItemToFrontend(dto: EmployeeListItemDto): EmployeeRecordW
         employeeId: dto.id,
         email: dto.email,
         status: dto.accountStatus,
+        lastLoginAt: dto.lastLoginAt ?? undefined,
         failedLoginAttempts: 0,
         activationExpiresAt: dto.inviteExpired ? new Date(0).toISOString() : undefined,
         createdAt: dto.createdAt,
@@ -202,7 +205,23 @@ export function flattenHierarchyNodes(nodes: HierarchyNodeDto[]): {
   return { employees, reportingHierarchy };
 }
 
+export interface EmployeeOptionApiDto {
+  id: string;
+  fullName: string;
+  designation?: string;
+}
+
 export const employeesApi = {
+  listOptions: (params: { search?: string; limit?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.search) qs.set('search', params.search);
+    if (params.limit !== undefined) qs.set('limit', String(params.limit));
+    const query = qs.toString();
+    return apiClient.get<EmployeeOptionApiDto[]>(
+      `/api/employees/options${query ? `?${query}` : ''}`
+    );
+  },
+
   listEmployees: async (
     params: ListEmployeesParams = {}
   ): Promise<{ items: EmployeeListItemDto[]; meta: PaginationMeta }> => {

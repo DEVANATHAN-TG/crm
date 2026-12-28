@@ -16,6 +16,7 @@ import { contactsApi, mapContactDto } from '@/lib/api/contacts';
 import { dealsApi, mapDealDto } from '@/lib/api/deals';
 import { ApiError } from '@/lib/api/client';
 import { Button, Input, Select } from '@/components/ui';
+import { Modal } from '@/components/shared/Modal';
 
 interface DealFormModalProps {
   isOpen: boolean;
@@ -232,13 +233,14 @@ export function DealFormModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={isEditing ? 'Edit Deal' : 'Create New Deal'}
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel={isEditing ? 'Edit Deal' : 'Create New Deal'}
+      isSubmitting={isSubmitting}
+      maxWidthClassName="max-w-2xl"
+      panelClassName="max-h-[90vh] overflow-y-auto rounded-[var(--radius-md)] shadow-[var(--shadow-drawer)]"
     >
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-drawer)]">
         <div className="flex items-center justify-between border-b border-[var(--border)] px-6 py-4">
           <h2 className="text-[16px] font-semibold text-[var(--text-primary)]">
             {isEditing ? 'Edit Deal' : 'Create New Deal'}
@@ -405,7 +407,6 @@ export function DealFormModal({
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

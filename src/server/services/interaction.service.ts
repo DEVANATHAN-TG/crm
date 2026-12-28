@@ -9,17 +9,14 @@ import {
   InteractionEntityType,
   Lead,
 } from "@/server/models";
-import { buildScopeFilter, requireAction } from "@/server/rbac";
+import {
+  getScopedRecordOrThrow,
+  requireAction,
+} from "@/server/rbac";
 import { ModuleKey } from "@/server/types/rbac";
-import { ForbiddenError, NotFoundError, ValidationError } from "@/server/utils/errors";
+import { NotFoundError, ValidationError } from "@/server/utils/errors";
 import { PaginationParams } from "@/server/utils/pagination";
 import { CreateInteractionInput } from "@/server/validators/interaction";
-
-function assertValidObjectId(id: string, label = "ID"): void {
-  if (!Types.ObjectId.isValid(id)) {
-    throw new ValidationError(`Invalid ${label}`);
-  }
-}
 
 async function assertScopedParentEntity(
   ctx: AuthContext,
@@ -27,29 +24,30 @@ async function assertScopedParentEntity(
   entityId: string,
   requireEdit: boolean
 ): Promise<void> {
-  assertValidObjectId(entityId, "entityId");
-
   const moduleKey: ModuleKey = entityType === "Lead" ? "Leads" : "Customers";
   requireAction(ctx, moduleKey, "View");
   if (requireEdit) {
     requireAction(ctx, moduleKey, "Edit");
   }
 
-  const scopeFilter = await buildScopeFilter(ctx, moduleKey, {
-    ownerField: "createdBy",
-    assignedField: "assignedEmployeeId",
-  });
-
   if (entityType === "Lead") {
-    const exists = await Lead.findOne({ _id: entityId, workspaceId: ctx.workspaceId }).lean();
-    if (!exists) throw new NotFoundError("Lead not found");
-    const scoped = await Lead.findOne({ ...scopeFilter, _id: entityId }).lean();
-    if (!scoped) throw new ForbiddenError("You do not have permission to access this lead");
+    await getScopedRecordOrThrow(
+      ctx,
+      "Leads",
+      Lead,
+      entityId,
+      { ownerField: "createdBy", assignedField: "assignedEmployeeId" },
+      "Lead"
+    );
   } else {
-    const exists = await Company.findOne({ _id: entityId, workspaceId: ctx.workspaceId }).lean();
-    if (!exists) throw new NotFoundError("Company not found");
-    const scoped = await Company.findOne({ ...scopeFilter, _id: entityId }).lean();
-    if (!scoped) throw new ForbiddenError("You do not have permission to access this company");
+    await getScopedRecordOrThrow(
+      ctx,
+      "Customers",
+      Company,
+      entityId,
+      { ownerField: "createdBy", assignedField: "assignedEmployeeId" },
+      "Company"
+    );
   }
 }
 

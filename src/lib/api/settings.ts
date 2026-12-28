@@ -10,6 +10,7 @@ export interface WorkspaceSettingsDto {
   currencyCode: string;
   timeZone: string;
   leadSources: string[];
+  serviceTypes?: string[];
   leadIntakeEmployeeId?: string;
   hasWebhookKey: boolean;
 }
@@ -20,6 +21,7 @@ export interface UpdateWorkspacePayload {
   currencyCode: string;
   timeZone: string;
   leadSources: string[];
+  serviceTypes?: string[];
   leadIntakeEmployeeId: string;
   confirmCurrencyChange?: boolean;
 }

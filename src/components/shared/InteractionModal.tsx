@@ -6,6 +6,7 @@ import { CustomerInteraction } from '@/types/crm';
 import { useAppSelector } from '@/store/hooks';
 import { selectCurrentUser } from '@/store/rbac';
 import { Button, Select, Textarea } from '@/components/ui';
+import { Modal } from '@/components/shared/Modal';
 
 interface InteractionModalProps {
   isOpen: boolean;
@@ -68,13 +69,13 @@ export function InteractionModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--backdrop)] p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Log Customer Interaction"
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel="Log Customer Interaction"
+      maxWidthClassName="max-w-lg"
+      panelClassName="rounded-[var(--radius-md)] shadow-[var(--shadow-popover)]"
     >
-      <div className="w-full max-w-lg rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-popover)]">
         <div className="flex items-center justify-between border-b border-[var(--border)] px-5 py-4">
           <div>
             <h2 className="text-base font-semibold text-[var(--text-primary)]">
@@ -137,7 +138,6 @@ export function InteractionModal({
             </Button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

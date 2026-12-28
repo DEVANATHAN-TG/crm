@@ -23,8 +23,8 @@ import {
 } from "@/server/rbac";
 import { ModuleKey } from "@/server/types/rbac";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/server/utils/errors";
+import { parseDateRange } from "@/server/utils/dateRange";
 import { PaginationParams } from "@/server/utils/pagination";
-import { getMonthStartInTimeZone } from "@/server/utils/time";
 
 export type ReportType =
   | "leads"
@@ -74,21 +74,17 @@ async function resolveDateRange(ctx: AuthContext, filters: ReportFilters) {
 
   const timeZone = workspace.timeZone || "UTC";
   const now = new Date();
-  const dateFrom = filters.dateFrom
-    ? new Date(filters.dateFrom)
-    : getMonthStartInTimeZone(timeZone, now);
-  const dateTo = filters.dateTo ? new Date(filters.dateTo) : now;
-
-  if (Number.isNaN(dateFrom.getTime()) || Number.isNaN(dateTo.getTime())) {
-    throw new ValidationError("Invalid dateFrom or dateTo");
-  }
-  if (dateFrom > dateTo) {
-    throw new ValidationError("dateFrom must be before or equal to dateTo");
-  }
+  const { from, toExclusive, fromLabel, toLabel } = parseDateRange(
+    { dateFrom: filters.dateFrom, dateTo: filters.dateTo },
+    timeZone,
+    now
+  );
 
   return {
-    dateFrom,
-    dateTo,
+    from,
+    toExclusive,
+    fromLabel,
+    toLabel,
     timeZone,
     currencyCode: workspace.currencyCode,
     now,
@@ -141,6 +137,169 @@ function buildEmployeeNarrowing(
   return { [f]: employeeObjId };
 }
 
+export interface EmployeePerformanceQueryInput {
+  workspaceId: string;
+  employeeIds: Types.ObjectId[];
+  from: Date;
+  toExclusive: Date;
+  now: Date;
+  includeLeads?: boolean;
+  includeDeals?: boolean;
+  includeTasks?: boolean;
+  includeInteractions?: boolean;
+}
+
+export async function computeEmployeePerformanceMetrics({
+  workspaceId,
+  employeeIds,
+  from,
+  toExclusive,
+  now,
+  includeLeads = true,
+  includeDeals = true,
+  includeTasks = true,
+  includeInteractions = true,
+}: EmployeePerformanceQueryInput) {
+  const workspaceObjId = new Types.ObjectId(workspaceId);
+  const dateMatch = { createdAt: { $gte: from, $lt: toExclusive } };
+
+  const [leadCounts, dealAggs, taskAggs, interactionCounts] = await Promise.all([
+    includeLeads && employeeIds.length > 0
+      ? Lead.aggregate<{ _id: Types.ObjectId; count: number }>([
+          {
+            $match: {
+              workspaceId: workspaceObjId,
+              assignedEmployeeId: { $in: employeeIds },
+              isArchived: false,
+              ...dateMatch,
+            },
+          },
+          { $group: { _id: "$assignedEmployeeId", count: { $sum: 1 } } },
+        ])
+      : Promise.resolve([]),
+    includeDeals && employeeIds.length > 0
+      ? Deal.aggregate<{
+          _id: { empId: Types.ObjectId; status: string };
+          count: number;
+          totalValue: Types.Decimal128;
+        }>([
+          {
+            $match: {
+              workspaceId: workspaceObjId,
+              assignedEmployeeId: { $in: employeeIds },
+              isArchived: false,
+              ...dateMatch,
+            },
+          },
+          {
+            $group: {
+              _id: { empId: "$assignedEmployeeId", status: "$closureStatus" },
+              count: { $sum: 1 },
+              totalValue: { $sum: "$dealValue" },
+            },
+          },
+        ])
+      : Promise.resolve([]),
+    includeTasks && employeeIds.length > 0
+      ? Task.aggregate<{
+          _id: Types.ObjectId;
+          completed: number;
+          open: number;
+          overdue: number;
+        }>([
+          {
+            $match: {
+              workspaceId: workspaceObjId,
+              assignedEmployeeId: { $in: employeeIds },
+              isArchived: false,
+              ...dateMatch,
+            },
+          },
+          {
+            $group: {
+              _id: "$assignedEmployeeId",
+              completed: {
+                $sum: { $cond: [{ $eq: ["$status", "Completed"] }, 1, 0] },
+              },
+              open: {
+                $sum: {
+                  $cond: [{ $in: ["$status", ["Pending", "InProgress"]] }, 1, 0],
+                },
+              },
+              overdue: {
+                $sum: {
+                  $cond: [
+                    {
+                      $and: [
+                        { $in: ["$status", ["Pending", "InProgress"]] },
+                        { $lt: ["$dueAt", now] },
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
+            },
+          },
+        ])
+      : Promise.resolve([]),
+    includeInteractions && employeeIds.length > 0
+      ? CustomerInteraction.aggregate<{ _id: Types.ObjectId; count: number }>([
+          {
+            $match: {
+              workspaceId: workspaceObjId,
+              performedBy: { $in: employeeIds },
+              occurredAt: { $gte: from, $lt: toExclusive },
+            },
+          },
+          { $group: { _id: "$performedBy", count: { $sum: 1 } } },
+        ])
+      : Promise.resolve([]),
+  ]);
+
+  const leadMap = new Map(leadCounts.map((l) => [l._id.toString(), l.count]));
+  const taskMap = new Map(taskAggs.map((t) => [t._id.toString(), t]));
+  const interactionMap = new Map(
+    interactionCounts.map((i) => [i._id.toString(), i.count])
+  );
+
+  const dealByEmp = new Map<
+    string,
+    {
+      openDealsCount: number;
+      openPipelineValue: number;
+      wonDealsCount: number;
+      wonRevenue: number;
+      lostDealsCount: number;
+    }
+  >();
+
+  for (const d of dealAggs) {
+    const empId = d._id.empId.toString();
+    const entry = dealByEmp.get(empId) ?? {
+      openDealsCount: 0,
+      openPipelineValue: 0,
+      wonDealsCount: 0,
+      wonRevenue: 0,
+      lostDealsCount: 0,
+    };
+    const val = decimalToNumber(d.totalValue);
+    if (d._id.status === "Open") {
+      entry.openDealsCount = d.count;
+      entry.openPipelineValue = val;
+    } else if (d._id.status === "Won") {
+      entry.wonDealsCount = d.count;
+      entry.wonRevenue = val;
+    } else if (d._id.status === "Lost") {
+      entry.lostDealsCount = d.count;
+    }
+    dealByEmp.set(empId, entry);
+  }
+
+  return { leadMap, taskMap, interactionMap, dealByEmp };
+}
+
 export async function generateReport(
   ctx: AuthContext,
   type: ReportType,
@@ -148,8 +307,16 @@ export async function generateReport(
   pagination: PaginationParams
 ) {
   requireAction(ctx, "Reports", "View");
-  const { dateFrom, dateTo, timeZone, currencyCode, now } = await resolveDateRange(ctx, filters);
-  const dateMatch = { createdAt: { $gte: dateFrom, $lte: dateTo } };
+  const { from, toExclusive, fromLabel, toLabel, timeZone, currencyCode, now } =
+    await resolveDateRange(ctx, filters);
+  const dateMatch = { createdAt: { $gte: from, $lt: toExclusive } };
+  const reportMeta = {
+    dateFrom: fromLabel,
+    dateTo: toLabel,
+    fromUtc: from.toISOString(),
+    toExclusiveUtc: toExclusive.toISOString(),
+    currencyCode,
+  };
 
   if (type === "leads") {
     requireAction(ctx, "Leads", "View");
@@ -205,7 +372,7 @@ export async function generateReport(
 
     return {
       type,
-      meta: { dateFrom: dateFrom.toISOString(), dateTo: dateTo.toISOString(), currencyCode },
+      meta: reportMeta,
       summary: {
         totalLeads: total,
         funnel,
@@ -266,7 +433,7 @@ export async function generateReport(
 
     return {
       type,
-      meta: { dateFrom: dateFrom.toISOString(), dateTo: dateTo.toISOString(), currencyCode },
+      meta: reportMeta,
       summary: {
         totalCompanies: total,
         totalContacts,
@@ -405,7 +572,7 @@ export async function generateReport(
 
     return {
       type,
-      meta: { dateFrom: dateFrom.toISOString(), dateTo: dateTo.toISOString(), currencyCode },
+      meta: reportMeta,
       summary: {
         totalDeals: total,
         openPipelineValue,
@@ -521,7 +688,7 @@ export async function generateReport(
 
     return {
       type,
-      meta: { dateFrom: dateFrom.toISOString(), dateTo: dateTo.toISOString(), currencyCode },
+      meta: reportMeta,
       summary: {
         totalLeads,
         convertedCount,
@@ -576,7 +743,7 @@ export async function generateReport(
 
     return {
       type,
-      meta: { dateFrom: dateFrom.toISOString(), dateTo: dateTo.toISOString(), currencyCode },
+      meta: reportMeta,
       summary: {
         totalTasks: total,
         overdueCount,
@@ -597,9 +764,8 @@ export async function generateReport(
   });
 
   const empMatch: Record<string, unknown> = {
-    ...empScopeFilter,
     isArchived: false,
-    ...(targetEmp ? { _id: targetEmp } : {}),
+    $and: [empScopeFilter, ...(targetEmp ? [{ _id: targetEmp }] : [])],
   };
 
   const [employees, totalEmployees] = await Promise.all([
@@ -613,131 +779,17 @@ export async function generateReport(
   ]);
 
   const empIds = employees.map((e) => e._id);
-  const workspaceObjId = new Types.ObjectId(ctx.workspaceId);
-
-  const [leadCounts, dealAggs, taskAggs, interactionCounts] = await Promise.all([
-    hasAction(ctx.permissions, "Leads", "View")
-      ? Lead.aggregate<{ _id: Types.ObjectId; count: number }>([
-          {
-            $match: {
-              workspaceId: workspaceObjId,
-              assignedEmployeeId: { $in: empIds },
-              isArchived: false,
-              ...dateMatch,
-            },
-          },
-          { $group: { _id: "$assignedEmployeeId", count: { $sum: 1 } } },
-        ])
-      : Promise.resolve([]),
-    hasAction(ctx.permissions, "Deals", "View")
-      ? Deal.aggregate<{
-          _id: { empId: Types.ObjectId; status: string };
-          count: number;
-          totalValue: Types.Decimal128;
-        }>([
-          {
-            $match: {
-              workspaceId: workspaceObjId,
-              assignedEmployeeId: { $in: empIds },
-              isArchived: false,
-              ...dateMatch,
-            },
-          },
-          {
-            $group: {
-              _id: { empId: "$assignedEmployeeId", status: "$closureStatus" },
-              count: { $sum: 1 },
-              totalValue: { $sum: "$dealValue" },
-            },
-          },
-        ])
-      : Promise.resolve([]),
-    hasAction(ctx.permissions, "Tasks", "View")
-      ? Task.aggregate<{
-          _id: Types.ObjectId;
-          completed: number;
-          overdue: number;
-        }>([
-          {
-            $match: {
-              workspaceId: workspaceObjId,
-              assignedEmployeeId: { $in: empIds },
-              isArchived: false,
-              ...dateMatch,
-            },
-          },
-          {
-            $group: {
-              _id: "$assignedEmployeeId",
-              completed: {
-                $sum: { $cond: [{ $eq: ["$status", "Completed"] }, 1, 0] },
-              },
-              overdue: {
-                $sum: {
-                  $cond: [
-                    {
-                      $and: [
-                        { $in: ["$status", ["Pending", "InProgress"]] },
-                        { $lt: ["$dueAt", now] },
-                      ],
-                    },
-                    1,
-                    0,
-                  ],
-                },
-              },
-            },
-          },
-        ])
-      : Promise.resolve([]),
-    CustomerInteraction.aggregate<{ _id: Types.ObjectId; count: number }>([
-      {
-        $match: {
-          workspaceId: workspaceObjId,
-          performedBy: { $in: empIds },
-          occurredAt: { $gte: dateFrom, $lte: dateTo },
-        },
-      },
-      { $group: { _id: "$performedBy", count: { $sum: 1 } } },
-    ]),
-  ]);
-
-  const leadMap = new Map(leadCounts.map((l) => [l._id.toString(), l.count]));
-  const taskMap = new Map(taskAggs.map((t) => [t._id.toString(), t]));
-  const interactionMap = new Map(interactionCounts.map((i) => [i._id.toString(), i.count]));
-
-  const dealByEmp = new Map<
-    string,
-    {
-      openDealsCount: number;
-      openPipelineValue: number;
-      wonDealsCount: number;
-      wonRevenue: number;
-      lostDealsCount: number;
-    }
-  >();
-
-  for (const d of dealAggs) {
-    const empId = d._id.empId.toString();
-    const entry = dealByEmp.get(empId) ?? {
-      openDealsCount: 0,
-      openPipelineValue: 0,
-      wonDealsCount: 0,
-      wonRevenue: 0,
-      lostDealsCount: 0,
-    };
-    const val = decimalToNumber(d.totalValue);
-    if (d._id.status === "Open") {
-      entry.openDealsCount = d.count;
-      entry.openPipelineValue = val;
-    } else if (d._id.status === "Won") {
-      entry.wonDealsCount = d.count;
-      entry.wonRevenue = val;
-    } else if (d._id.status === "Lost") {
-      entry.lostDealsCount = d.count;
-    }
-    dealByEmp.set(empId, entry);
-  }
+  const { leadMap, taskMap, interactionMap, dealByEmp } =
+    await computeEmployeePerformanceMetrics({
+      workspaceId: ctx.workspaceId,
+      employeeIds: empIds,
+      from,
+      toExclusive,
+      now,
+      includeLeads: hasAction(ctx.permissions, "Leads", "View"),
+      includeDeals: hasAction(ctx.permissions, "Deals", "View"),
+      includeTasks: hasAction(ctx.permissions, "Tasks", "View"),
+    });
 
   const rows = employees.map((emp) => {
     const id = emp._id.toString();
@@ -771,7 +823,7 @@ export async function generateReport(
 
   return {
     type,
-    meta: { dateFrom: dateFrom.toISOString(), dateTo: dateTo.toISOString(), currencyCode },
+    meta: reportMeta,
     summary: {
       totalEmployees,
       totalWonRevenue: rows.reduce((s, r) => s + r.wonRevenue, 0),

@@ -41,7 +41,26 @@ export interface DashboardActivityItem {
   item: Record<string, unknown>;
 }
 
+export interface DashboardEmployeePerformanceItem {
+  employeeId: string;
+  fullName: string;
+  leadsAssigned: number;
+  dealsWon: number;
+  wonRevenue: number;
+  openTasks: number;
+  overdueTasks: number;
+}
+
 export interface DashboardResponse {
+  meta?: {
+    dateFrom: string;
+    dateTo: string;
+    fromUtc: string;
+    toExclusiveUtc: string;
+    viewScope: VisibilityScope;
+    timeZone: string;
+    currencyCode: string;
+  };
   kpis: {
     totalLeads?: number;
     openPipelineValue?: number;
@@ -59,6 +78,7 @@ export interface DashboardResponse {
   monthlySales?: DashboardMonthlySalesItem[];
   upcomingTasks?: BackendTaskDto[];
   recentActivities?: DashboardActivityItem[];
+  employeePerformance?: DashboardEmployeePerformanceItem[];
 }
 
 export interface SearchResultItem {
@@ -71,10 +91,12 @@ export interface GlobalSearchResponse {
   leads: SearchResultItem[];
   companies: SearchResultItem[];
   deals: SearchResultItem[];
+  issues?: SearchResultItem[];
+  capas?: SearchResultItem[];
 }
 
 export const dashboardApi = {
-  getDashboard: (params: DashboardQueryParams = {}) => {
+  getDashboard: (params: DashboardQueryParams = {}, signal?: AbortSignal) => {
     const qs = new URLSearchParams();
     if (params.dateFrom) qs.set('dateFrom', params.dateFrom);
     if (params.dateTo) qs.set('dateTo', params.dateTo);
@@ -85,7 +107,8 @@ export const dashboardApi = {
     }
     const query = qs.toString();
     return apiClient.get<DashboardResponse>(
-      `/api/dashboard${query ? `?${query}` : ''}`
+      `/api/dashboard${query ? `?${query}` : ''}`,
+      { signal }
     );
   },
 

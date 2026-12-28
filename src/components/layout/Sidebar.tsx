@@ -14,6 +14,7 @@ import {
   BarChart3,
   Bell,
   Settings,
+  ShieldAlert,
   PanelLeftClose,
   PanelLeftOpen,
   X,
@@ -77,6 +78,12 @@ const NAV_GROUPS: NavGroup[] = [
         href: '/tasks',
         module: 'Tasks',
         icon: CheckSquare,
+      },
+      {
+        label: 'CR & CAPA',
+        href: '/capa',
+        module: 'Capa',
+        icon: ShieldAlert,
       },
       {
         label: 'Employees',

@@ -1,4 +1,4 @@
-import { Types } from "mongoose";
+import { Model, Types } from "mongoose";
 import { AuthContext } from "@/server/auth/withAuth";
 import { getDirectReportIds, getSubordinateIds } from "@/server/rbac/hierarchy";
 import { getScope } from "@/server/rbac/permissions";
@@ -7,7 +7,7 @@ import {
   VISIBILITY_SCOPE_ORDER,
   VisibilityScope,
 } from "@/server/types/rbac";
-import { ForbiddenError } from "@/server/utils/errors";
+import { ForbiddenError, NotFoundError, ValidationError } from "@/server/utils/errors";
 
 export interface ScopeFields {
   ownerField?: string;
@@ -104,4 +104,47 @@ export function clampScope(
   }
 
   return requested;
+}
+
+/**
+ * Loads a single record by ID within the caller's workspace and visibility scope.
+ * Uses `$and` so `_id` in `scopeFilter` (e.g. Employees) is never overwritten.
+ * - Non-existent or cross-workspace ID -> 404 NotFoundError
+ * - Out-of-scope ID -> 403 ForbiddenError (`FORBIDDEN_SCOPE`)
+ */
+export async function getScopedRecordOrThrow<T>(
+  ctx: AuthContext,
+  module: ModuleKey,
+  model: Model<T>,
+  id: string,
+  fields: ScopeFields = { ownerField: "createdBy", assignedField: "assignedEmployeeId" },
+  resourceLabel = "Record"
+): Promise<T> {
+  if (!Types.ObjectId.isValid(id)) {
+    throw new ValidationError(`Invalid ${resourceLabel.toLowerCase()} ID`);
+  }
+
+  const objectId = new Types.ObjectId(id);
+  const workspaceObjId = toObjectId(ctx.workspaceId);
+
+  const exists = await model
+    .findOne({ _id: objectId, workspaceId: workspaceObjId })
+    .select("_id")
+    .lean();
+  if (!exists) {
+    throw new NotFoundError(`${resourceLabel} not found`);
+  }
+
+  const scopeFilter = await buildScopeFilter(ctx, module, fields);
+  const scoped = await model.findOne({
+    $and: [scopeFilter, { _id: objectId }],
+  });
+  if (!scoped) {
+    throw new ForbiddenError(
+      `You do not have permission to access this ${resourceLabel.toLowerCase()}`,
+      "FORBIDDEN_SCOPE"
+    );
+  }
+
+  return scoped;
 }

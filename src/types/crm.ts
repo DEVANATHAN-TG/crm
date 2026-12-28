@@ -12,7 +12,8 @@ export type ModuleKey =
   | 'Employees'
   | 'Reports'
   | 'Notifications'
-  | 'Settings';
+  | 'Settings'
+  | 'Capa';
 
 export type ActionPermission =
   | 'View'
@@ -73,6 +74,7 @@ export interface Workspace {
   timeZone: string;     // IANA (e.g., Asia/Kolkata, UTC)
   ownerEmployeeId: string;
   leadSources: string[];
+  serviceTypes?: string[];
   leadWebhookKeyMasked?: string;
 }
 
@@ -81,6 +83,7 @@ export interface NotificationPreferences {
   taskReminders: boolean;
   dealUpdates: boolean;
   systemAnnouncements: boolean;
+  capaAlerts: boolean;
   // Critical alerts (SecurityAlert, PermissionChanged, AccountChanged) are always locked ON
 }
 
@@ -296,6 +299,7 @@ export interface NotificationItem {
   | 'LeadAlert'
   | 'TaskReminder'
   | 'DealUpdate'
+  | 'CapaUpdate'
   | 'SystemAnnouncement'
   | 'SecurityAlert'
   | 'PermissionChanged'

@@ -41,6 +41,22 @@ export const updateWorkspaceSettingsSchema = z.object({
       (arr) => REQUIRED_LEAD_SOURCES.every((req) => arr.includes(req)),
       "leadSources must include Website, Referral, and Manual"
     ),
+  serviceTypes: z
+    .array(z.string().trim().min(1, "Service type cannot be empty").max(30, "Service type max 30 characters"))
+    .transform((arr) => {
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const item of arr) {
+        const key = item.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          out.push(item);
+        }
+      }
+      return out;
+    })
+    .refine((arr) => arr.length >= 1, "At least one service type is required")
+    .optional(),
   leadIntakeEmployeeId: objectIdString,
   confirmCurrencyChange: z.boolean().optional(),
 });
@@ -54,6 +70,7 @@ export const updateProfileSchema = z.object({
       taskReminders: z.boolean().optional(),
       dealUpdates: z.boolean().optional(),
       systemAnnouncements: z.boolean().optional(),
+      capaAlerts: z.boolean().optional(),
     })
     .optional(),
 });
