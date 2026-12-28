@@ -223,7 +223,10 @@ export interface Deal {
   workspaceId: string;
   dealName: string;
   companyId: string;
+  companyName?: string;
+  companyIsArchived?: boolean;
   contactId: string;
+  contactName?: string;
   pipelineId: string;
   dealStageId: string;
   relatedLeadId?: string;

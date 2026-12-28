@@ -25,6 +25,7 @@ import {
 } from '@/store/rbac';
 import { Lead, LeadStatus } from '@/types/crm';
 import { leadsApi, mapLeadDto } from '@/lib/api/leads';
+import { EmployeeOptionApiDto, employeesApi } from '@/lib/api/employees';
 import { ApiError } from '@/lib/api/client';
 import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
 import { formatRelativeTime } from '@/lib/formatters';
@@ -38,7 +39,6 @@ import { useMutationFeedback } from '@/hooks/useMutationFeedback';
 import {
   Button,
   Input,
-  PopoverMenu,
   PopoverMenuItem,
   RowActionsMenu,
   StatusDot,
@@ -75,6 +75,9 @@ function LeadsListContent() {
   const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
   const { employees: employeeOptions } = useEmployeeOptions();
+  const [filterEmployeeOptions, setFilterEmployeeOptions] = useState<
+    EmployeeOptionApiDto[]
+  >([]);
 
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
@@ -95,6 +98,10 @@ function LeadsListContent() {
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [sourceFilter, setSourceFilter] = useState<string>('all');
   const [ownerFilter, setOwnerFilter] = useState<string>('all');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [draftStatus, setDraftStatus] = useState<string>('all');
+  const [draftSource, setDraftSource] = useState<string>('all');
+  const [draftOwner, setDraftOwner] = useState<string>('all');
   const [page, setPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
 
@@ -120,6 +127,22 @@ function LeadsListContent() {
     }, 300);
     return () => clearTimeout(timer);
   }, [searchQuery]);
+
+  useEffect(() => {
+    if (!canViewLeads) return;
+    let active = true;
+    employeesApi
+      .listOptions({ module: 'Leads', limit: 100 })
+      .then((items) => {
+        if (active) setFilterEmployeeOptions(items);
+      })
+      .catch(() => {
+        if (active) setFilterEmployeeOptions([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [canViewLeads]);
 
   const reload = useCallback(() => {
     setIsLoading(true);
@@ -277,50 +300,42 @@ function LeadsListContent() {
     }
   };
 
-  const filterMenuItems: PopoverMenuItem[] = [
-    ...LEAD_STATUSES.map((st) => ({
-      id: `status:${st}`,
-      label: `Status: ${st}`,
-      selected: statusFilter === st,
-    })),
-    ...workspace.leadSources.map((src) => ({
-      id: `source:${src}`,
-      label: `Source: ${src}`,
-      selected: sourceFilter === src,
-    })),
-    ...employeeOptions.map((emp) => ({
-      id: `owner:${emp.id}`,
-      label: `Owner: ${emp.fullName}`,
-      selected: ownerFilter === emp.id,
-    })),
-  ];
-
-  const handleFilterSelect = (item: PopoverMenuItem) => {
-    if (item.id.startsWith('status:')) {
-      const val = item.id.replace('status:', '');
-      setStatusFilter((prev) => (prev === val ? 'all' : val));
-    } else if (item.id.startsWith('source:')) {
-      const val = item.id.replace('source:', '');
-      setSourceFilter((prev) => (prev === val ? 'all' : val));
-    } else if (item.id.startsWith('owner:')) {
-      const val = item.id.replace('owner:', '');
-      setOwnerFilter((prev) => (prev === val ? 'all' : val));
-    }
-    setPage(1);
-  };
-
   const activeFilterCount =
     (statusFilter !== 'all' ? 1 : 0) +
     (sourceFilter !== 'all' ? 1 : 0) +
     (ownerFilter !== 'all' ? 1 : 0);
 
-  const clearFilters = () => {
-    setSearchQuery('');
-    setDebouncedSearch('');
+  const toggleFilterPanel = () => {
+    if (!filterOpen) {
+      setDraftStatus(statusFilter);
+      setDraftSource(sourceFilter);
+      setDraftOwner(ownerFilter);
+    }
+    setFilterOpen((prev) => !prev);
+  };
+
+  const applyDraftFilters = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setStatusFilter(draftStatus);
+    setSourceFilter(draftSource);
+    setOwnerFilter(draftOwner);
+    setPage(1);
+  };
+
+  const clearDraftFilters = () => {
+    setDraftStatus('all');
+    setDraftSource('all');
+    setDraftOwner('all');
     setStatusFilter('all');
     setSourceFilter('all');
     setOwnerFilter('all');
     setPage(1);
+  };
+
+  const clearFilters = () => {
+    setSearchQuery('');
+    setDebouncedSearch('');
+    clearDraftFilters();
   };
 
   const tableRows = rows.map((r) => r.lead);
@@ -563,28 +578,159 @@ function LeadsListContent() {
               leftIcon={<Search className="h-4 w-4" />}
             />
           </div>
-          <PopoverMenu
-            align="right"
-            widthClassName="w-60"
-            items={filterMenuItems}
-            onSelect={handleFilterSelect}
-            ariaLabel="Filter leads"
-            trigger={
-              <Button
-                variant="secondary"
-                size="md"
-                icon={<Filter className="h-3.5 w-3.5" />}
-              >
-                Filter
-                {activeFilterCount > 0 && (
-                  <span className="ml-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-semibold text-[var(--accent-foreground)]">
-                    {activeFilterCount}
-                  </span>
-                )}
-              </Button>
-            }
-          />
+          <Button
+            type="button"
+            variant={filterOpen ? 'primary' : 'secondary'}
+            size="md"
+            aria-expanded={filterOpen}
+            aria-controls="leads-filter-panel"
+            icon={<Filter className="h-3.5 w-3.5" />}
+            onClick={toggleFilterPanel}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              Filter
+              {activeFilterCount > 0 && (
+                <span
+                  className={`inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold ${
+                    filterOpen
+                      ? 'bg-white/25 text-white'
+                      : 'bg-[var(--accent)] text-white'
+                  }`}
+                >
+                  {activeFilterCount}
+                </span>
+              )}
+            </span>
+          </Button>
         </div>
+
+        {filterOpen && (
+          <div
+            id="leads-filter-panel"
+            role="region"
+            aria-label="Leads filters"
+            className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5"
+          >
+            <form onSubmit={applyDraftFilters} className="space-y-3">
+              <div
+                className={`grid grid-cols-1 gap-3 ${
+                  filterEmployeeOptions.length > 1
+                    ? 'sm:grid-cols-3'
+                    : 'sm:grid-cols-2'
+                }`}
+              >
+                <div className="space-y-1">
+                  <label
+                    htmlFor="leads-filter-status"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Status
+                  </label>
+                  <select
+                    id="leads-filter-status"
+                    name="status"
+                    value={draftStatus}
+                    onChange={(e) => setDraftStatus(e.target.value)}
+                    className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  >
+                    <option value="all">All Statuses</option>
+                    {LEAD_STATUSES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="leads-filter-source"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Source
+                  </label>
+                  <select
+                    id="leads-filter-source"
+                    name="source"
+                    value={draftSource}
+                    onChange={(e) => setDraftSource(e.target.value)}
+                    className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  >
+                    <option value="all">All Sources</option>
+                    {workspace.leadSources.map((src) => (
+                      <option key={src} value={src}>
+                        {src}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {filterEmployeeOptions.length > 1 && (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="leads-filter-owner"
+                      className="block text-xs font-medium text-[var(--text-secondary)]"
+                    >
+                      Assigned To
+                    </label>
+                    <select
+                      id="leads-filter-owner"
+                      name="owner"
+                      value={draftOwner}
+                      onChange={(e) => setDraftOwner(e.target.value)}
+                      className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                    >
+                      <option value="all">All Employees</option>
+                      {filterEmployeeOptions.map((emp) => (
+                        <option key={emp.id} value={emp.id}>
+                          {emp.id === currentUser.id ? 'Me' : emp.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  {LEAD_STATUSES.map((st) => {
+                    const active = draftStatus === st;
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() =>
+                          setDraftStatus((prev) => (prev === st ? 'all' : st))
+                        }
+                        className={`rounded-full border px-3 py-1 text-[13px] font-medium transition-colors cursor-pointer ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent)] text-white shadow-sm'
+                            : 'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-primary)] hover:border-[var(--accent)]/50 hover:bg-[var(--surface)]'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    onClick={clearDraftFilters}
+                  >
+                    Clear
+                  </Button>
+                  <Button variant="primary" size="sm" type="submit">
+                    Apply
+                  </Button>
+                </div>
+              </div>
+            </form>
+          </div>
+        )}
 
         {activeFilterCount > 0 && (
           <div className="flex flex-wrap items-center gap-2">

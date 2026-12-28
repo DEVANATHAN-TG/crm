@@ -10,31 +10,11 @@ import React, {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  DndContext,
-  DragEndEvent,
-  DragOverlay,
-  DragStartEvent,
-  KeyboardSensor,
-  PointerSensor,
-  closestCorners,
-  useDroppable,
-  useSensor,
-  useSensors,
-} from '@dnd-kit/core';
-import {
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-  verticalListSortingStrategy,
-} from '@dnd-kit/sortable';
-import { CSS } from '@dnd-kit/utilities';
-import {
   AlertCircle,
   Archive,
   Briefcase,
-  Building2,
-  Calendar,
   ExternalLink,
+  Filter,
   Kanban,
   List,
   Plus,
@@ -46,12 +26,15 @@ import {
   X,
 } from 'lucide-react';
 import { useAppSelector } from '@/store/hooks';
-import { hasAction, selectCurrentPermissions } from '@/store/rbac';
+import {
+  hasAction,
+  selectCurrentPermissions,
+  selectCurrentUser,
+} from '@/store/rbac';
 import { usePipelines } from '@/hooks/usePipelines';
 import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
-import { companiesApi } from '@/lib/api/companies';
+import { EmployeeOptionApiDto, employeesApi } from '@/lib/api/employees';
 import {
-  DealBoardColumn,
   DealBoardResponse,
   DealWithVersion,
   dealsApi,
@@ -65,10 +48,8 @@ import {
   Input,
   RowActionsMenu,
   StatusDot,
-  StatusDotTone,
   Table,
   TableColumn,
-  getInitials,
   useToast,
 } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -76,6 +57,16 @@ import { PermissionGate } from '@/components/shared/PermissionGate';
 import { ArchiveConfirmModal } from '@/components/shared/ArchiveConfirmModal';
 import { Pagination } from '@/components/shared/Pagination';
 import { EmptyState } from '@/components/shared/EmptyState';
+import {
+  LaneBoard,
+  LaneBoardSkeleton,
+  LaneDefinition,
+  LaneDotColor,
+} from '@/components/shared/LaneBoard';
+import {
+  CompactDealCard,
+  formatDealCompanyLabel,
+} from '@/components/deals/CompactDealCard';
 import { DealFormModal } from '@/components/deals/DealFormModal';
 import { DealOutcomeModal } from '@/components/deals/DealOutcomeModal';
 
@@ -88,281 +79,30 @@ interface PendingOutcomeMove {
   fromStageId: string;
 }
 
-function getStageTone(category: StageCategory): StatusDotTone {
-  if (category === 'Won') return 'won';
-  if (category === 'Lost') return 'lost';
-  return 'proposal';
+const BOARD_PER_STAGE = 12;
+
+function getLaneDotColor(category: StageCategory): LaneDotColor {
+  if (category === 'Won') return 'green';
+  if (category === 'Lost') return 'red';
+  return 'indigo';
 }
 
-function formatCompactMoney(amount: number, currencyCode: string): string {
-  return formatCurrency(amount, currencyCode);
-}
-
-interface SortableDealCardProps {
-  deal: Deal;
-  companyName: string;
-  ownerName: string;
-  currencyCode: string;
-  timeZone: string;
-  canDrag: boolean;
-  onEdit: (deal: Deal) => void;
-  onArchiveToggle: (deal: Deal) => void;
-  canEdit: boolean;
-  canDelete: boolean;
-}
-
-function DealCardBody({
-  deal,
-  companyName,
-  ownerName,
-  currencyCode,
-  timeZone,
-  isDraggingOverlay = false,
-  onEdit,
-  onArchiveToggle,
-  canEdit,
-  canDelete,
-}: Omit<SortableDealCardProps, 'canDrag'> & { isDraggingOverlay?: boolean }) {
-  const router = useRouter();
-  return (
-    <div
-      className={`rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3.5 transition-shadow ${
-        isDraggingOverlay
-          ? 'shadow-[var(--shadow-popover)] ring-2 ring-[var(--accent)]/40 rotate-1'
-          : 'shadow-[var(--shadow-xs)] hover:border-[var(--border-strong)] hover:shadow-[var(--shadow-sm)]'
-      }`}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <Link
-          href={`/deals/${deal.id}`}
-          onClick={(e) => e.stopPropagation()}
-          className="line-clamp-2 text-[13px] font-semibold leading-snug text-[var(--text-primary)] hover:text-[var(--accent)]"
-        >
-          {deal.dealName}
-        </Link>
-        {!isDraggingOverlay && (canEdit || canDelete) && (
-          <div onClick={(e) => e.stopPropagation()}>
-            <RowActionsMenu
-              ariaLabel={`Actions for ${deal.dealName}`}
-              items={[
-                {
-                  id: 'view',
-                  label: 'View Deal 360°',
-                  icon: <ExternalLink className="h-3.5 w-3.5" />,
-                },
-                ...(canEdit
-                  ? [
-                      {
-                        id: 'edit',
-                        label: 'Edit Deal',
-                        icon: <User className="h-3.5 w-3.5" />,
-                      },
-                    ]
-                  : []),
-                ...(canDelete
-                  ? [
-                      {
-                        id: 'archive',
-                        label: deal.isArchived ? 'Restore Deal' : 'Archive Deal',
-                        icon: deal.isArchived ? (
-                          <RotateCcw className="h-3.5 w-3.5" />
-                        ) : (
-                          <Archive className="h-3.5 w-3.5" />
-                        ),
-                        danger: !deal.isArchived,
-                      },
-                    ]
-                  : []),
-              ]}
-              onSelect={(item) => {
-                if (item.id === 'view') router.push(`/deals/${deal.id}`);
-                else if (item.id === 'edit') onEdit(deal);
-                else if (item.id === 'archive') onArchiveToggle(deal);
-              }}
-            />
-          </div>
-        )}
-      </div>
-
-      <div className="mt-2 flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
-        <Building2 className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-        <span className="truncate">{companyName}</span>
-      </div>
-
-      <div className="mt-3 flex items-center justify-between gap-2">
-        <span className="text-[14px] font-semibold tabular-nums text-[var(--text-primary)]">
-          {formatCompactMoney(deal.dealValue, currencyCode)}
-        </span>
-        {deal.expectedClosingDate && (
-          <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-            <Calendar className="h-3 w-3" />
-            {formatDate(deal.expectedClosingDate, timeZone)}
-          </span>
-        )}
-      </div>
-
-      <div className="mt-3 flex items-center justify-between border-t border-[var(--border)] pt-2.5">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-subtle)] text-[9px] font-semibold text-[var(--accent)]">
-            {getInitials(ownerName)}
-          </span>
-          <span className="truncate text-[11px] text-[var(--text-secondary)]">
-            {ownerName}
-          </span>
-        </div>
-        <StatusDot
-          status={deal.closureStatus}
-          tone={
-            deal.closureStatus === 'Won'
-              ? 'won'
-              : deal.closureStatus === 'Lost'
-              ? 'lost'
-              : 'muted'
-          }
-        />
-      </div>
-    </div>
-  );
-}
-
-function SortableDealCard(props: SortableDealCardProps) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({
-    id: props.deal.id,
-    disabled: !props.canDrag,
-    data: { deal: props.deal, stageId: props.deal.dealStageId },
-  });
-
-  const style: React.CSSProperties = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.35 : 1,
-  };
-
-  return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      {...attributes}
-      {...listeners}
-      className={props.canDrag ? 'cursor-grab active:cursor-grabbing' : ''}
-    >
-      <DealCardBody {...props} />
-    </div>
-  );
-}
-
-interface BoardColumnProps {
-  column: DealBoardColumn;
-  deals: Deal[];
-  companyNames: Map<string, string>;
-  employeeNames: Map<string, string>;
-  currencyCode: string;
-  timeZone: string;
-  canDrag: boolean;
-  canEdit: boolean;
-  canDelete: boolean;
-  onEdit: (deal: Deal) => void;
-  onArchiveToggle: (deal: Deal) => void;
-}
-
-function BoardColumn({
-  column,
-  deals,
-  companyNames,
-  employeeNames,
-  currencyCode,
-  timeZone,
-  canDrag,
-  canEdit,
-  canDelete,
-  onEdit,
-  onArchiveToggle,
-}: BoardColumnProps) {
-  const { setNodeRef, isOver } = useDroppable({
-    id: `stage:${column.stage.id}`,
-    data: { stageId: column.stage.id },
-  });
-
-  return (
-    <div
-      ref={setNodeRef}
-      className={`flex w-[300px] shrink-0 flex-col rounded-[var(--radius-md)] border transition-colors ${
-        isOver
-          ? 'border-[var(--accent)] bg-[var(--accent-subtle)]/30'
-          : 'border-[var(--border)] bg-[var(--surface-subtle)]/60'
-      }`}
-    >
-      <div className="border-b border-[var(--border)] px-3.5 py-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <StatusDot
-              status={column.stage.stageName}
-              tone={getStageTone(column.stage.stageCategory)}
-              dotOnly
-            />
-            <h3 className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
-              {column.stage.stageName}
-            </h3>
-            <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[var(--surface)] px-1.5 text-[11px] font-semibold tabular-nums text-[var(--text-secondary)] border border-[var(--border)]">
-              {column.totals.count}
-            </span>
-          </div>
-          <span className="text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
-            {column.stage.probability}%
-          </span>
-        </div>
-        <p className="mt-1 text-[12px] font-semibold tabular-nums text-[var(--text-secondary)]">
-          {formatCompactMoney(column.totals.totalValue, currencyCode)}
-        </p>
-      </div>
-
-      <SortableContext
-        items={deals.map((d) => d.id)}
-        strategy={verticalListSortingStrategy}
-      >
-        <div className="flex min-h-[260px] flex-1 flex-col gap-2.5 p-2.5">
-          {deals.length === 0 ? (
-            <div className="flex flex-1 items-center justify-center rounded-[var(--radius-sm)] border border-dashed border-[var(--border)] p-4 text-center text-[12px] text-[var(--text-muted)]">
-              Drop deals here
-            </div>
-          ) : (
-            deals.map((deal) => (
-              <SortableDealCard
-                key={deal.id}
-                deal={deal}
-                companyName={companyNames.get(deal.companyId) ?? 'Unknown Company'}
-                ownerName={
-                  deal.assignedEmployeeId
-                    ? (employeeNames.get(deal.assignedEmployeeId) ?? 'Assigned')
-                    : 'Unassigned'
-                }
-                currencyCode={currencyCode}
-                timeZone={timeZone}
-                canDrag={canDrag}
-                canEdit={canEdit}
-                canDelete={canDelete}
-                onEdit={onEdit}
-                onArchiveToggle={onArchiveToggle}
-              />
-            ))
-          )}
-        </div>
-      </SortableContext>
-    </div>
-  );
+function toYmdInTimeZone(isoDate: string, timeZone: string): string {
+  const date = new Date(isoDate);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
 }
 
 function DealsPageContent() {
   const router = useRouter();
   const { toast } = useToast();
   const workspace = useAppSelector((s) => s.workspace.workspace);
+  const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
 
   const canView = hasAction(permissions, 'Deals', 'View');
@@ -376,14 +116,13 @@ function DealsPageContent() {
     error: pipelinesError,
   } = usePipelines();
   const { employees } = useEmployeeOptions();
+  const [filterEmployeeOptions, setFilterEmployeeOptions] = useState<
+    EmployeeOptionApiDto[]
+  >([]);
 
   const [viewMode, setViewMode] = useState<ViewMode>('board');
   const [selectedPipelineId, setSelectedPipelineId] = useState<string>('');
 
-  // Lookup maps
-  const [companyNames, setCompanyNames] = useState<Map<string, string>>(
-    () => new Map()
-  );
   const employeeNames = useMemo(() => {
     const map = new Map<string, string>();
     employees.forEach((emp) => map.set(emp.id, emp.fullName));
@@ -396,7 +135,8 @@ function DealsPageContent() {
   const [boardError, setBoardError] = useState<string | null>(null);
   const [boardForbidden, setBoardForbidden] = useState(false);
   const [boardReloadTick, setBoardReloadTick] = useState(0);
-  const [activeDragDealId, setActiveDragDealId] = useState<string | null>(null);
+  const [stagePageMap, setStagePageMap] = useState<Record<string, number>>({});
+  const [stageLoadingMore, setStageLoadingMore] = useState<Record<string, boolean>>({});
 
   // Table state
   const [tableItems, setTableItems] = useState<DealWithVersion[]>([]);
@@ -410,6 +150,15 @@ function DealsPageContent() {
   );
   const [ownerFilter, setOwnerFilter] = useState('');
   const [showArchived, setShowArchived] = useState(false);
+  const [dateFromFilter, setDateFromFilter] = useState('');
+  const [dateToFilter, setDateToFilter] = useState('');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [draftPipelineId, setDraftPipelineId] = useState('');
+  const [draftStatus, setDraftStatus] = useState<'' | 'Open' | 'Won' | 'Lost'>('');
+  const [draftOwner, setDraftOwner] = useState('');
+  const [draftDateFrom, setDraftDateFrom] = useState('');
+  const [draftDateTo, setDraftDateTo] = useState('');
+  const [draftShowArchived, setDraftShowArchived] = useState(false);
   const [tableLoading, setTableLoading] = useState(false);
   const [tableError, setTableError] = useState<string | null>(null);
   const [tableForbidden, setTableForbidden] = useState(false);
@@ -469,38 +218,34 @@ function DealsPageContent() {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  // Load company lookup map for displaying company names
+  // Load scoped employee options for the Owner filter dropdown
   useEffect(() => {
     if (!canView) return;
     let active = true;
-    companiesApi
-      .listCompanies({ limit: 100, isArchived: false })
-      .then((res) => {
-        if (!active) return;
-        const map = new Map<string, string>();
-        res.items.forEach((c) => {
-          map.set(c.id ?? c._id ?? '', c.companyName);
-        });
-        setCompanyNames(map);
+    employeesApi
+      .listOptions({ module: 'Deals', limit: 100 })
+      .then((items) => {
+        if (active) setFilterEmployeeOptions(items);
       })
       .catch(() => {
-        // Non-fatal: company names fall back to "Unknown Company"
+        if (active) setFilterEmployeeOptions([]);
       });
     return () => {
       active = false;
     };
-  }, [canView, boardReloadTick, tableReloadTick]);
+  }, [canView]);
 
-  // Load Kanban board
+  // Load swimlane board (first 12 per stage, server-aggregated totals)
   useEffect(() => {
     if (!canView || viewMode !== 'board') return;
     let active = true;
 
     dealsApi
-      .getBoard(activePipelineId || undefined)
+      .getBoard(activePipelineId || undefined, BOARD_PER_STAGE)
       .then((data) => {
         if (!active) return;
         setBoard(data);
+        setStagePageMap({});
         setBoardError(null);
         setBoardForbidden(false);
       })
@@ -537,6 +282,8 @@ function DealsPageContent() {
         assignedEmployeeId: ownerFilter || undefined,
         search: debouncedSearch || undefined,
         isArchived: showArchived,
+        dateFrom: dateFromFilter || undefined,
+        dateTo: dateToFilter || undefined,
       })
       .then((res) => {
         if (!active) return;
@@ -572,6 +319,8 @@ function DealsPageContent() {
     ownerFilter,
     debouncedSearch,
     showArchived,
+    dateFromFilter,
+    dateToFilter,
     tableReloadTick,
   ]);
 
@@ -588,17 +337,147 @@ function DealsPageContent() {
     }
   }, [viewMode]);
 
+  const handleLoadMoreStage = useCallback(
+    async (stageId: string) => {
+      const nextPage = (stagePageMap[stageId] ?? 1) + 1;
+      setStageLoadingMore((prev) => ({ ...prev, [stageId]: true }));
+      try {
+        const res = await dealsApi.listDeals({
+          dealStageId: stageId,
+          pipelineId: activePipelineId || undefined,
+          page: nextPage,
+          limit: BOARD_PER_STAGE,
+          isArchived: false,
+        });
+        setStagePageMap((prev) => ({ ...prev, [stageId]: nextPage }));
+        setBoard((current) => {
+          if (!current) return current;
+          return {
+            ...current,
+            columns: current.columns.map((col) => {
+              if (col.stage.id !== stageId) return col;
+              const existingIds = new Set(
+                col.deals.map((d) => String(d.id ?? d._id ?? ''))
+              );
+              const merged = [
+                ...col.deals,
+                ...res.items.filter(
+                  (d) => !existingIds.has(String(d.id ?? d._id ?? ''))
+                ),
+              ];
+              return {
+                ...col,
+                deals: merged,
+                hasMore: merged.length < col.totals.count,
+              };
+            }),
+          };
+        });
+      } catch (err) {
+        toast({
+          variant: 'error',
+          title: 'Could not load more deals',
+          description:
+            err instanceof ApiError ? err.message : 'Please try again.',
+        });
+      } finally {
+        setStageLoadingMore((prev) => ({ ...prev, [stageId]: false }));
+      }
+    },
+    [stagePageMap, activePipelineId, toast]
+  );
+
+  const defaultPipelineId = useMemo(() => {
+    const def = pipelines.find((p) => p.isDefault && p.isActive);
+    const first = pipelines.find((p) => p.isActive);
+    return def?.id ?? first?.id ?? '';
+  }, [pipelines]);
+
+  const dateRangeInvalid = Boolean(
+    draftDateFrom && draftDateTo && draftDateTo < draftDateFrom
+  );
+
+  const activeFilterCount =
+    (activePipelineId && defaultPipelineId && activePipelineId !== defaultPipelineId
+      ? 1
+      : 0) +
+    (statusFilter ? 1 : 0) +
+    (ownerFilter ? 1 : 0) +
+    (dateFromFilter || dateToFilter ? 1 : 0) +
+    (viewMode === 'table' && showArchived ? 1 : 0);
+
+  const toggleFilterPanel = () => {
+    if (!filterOpen) {
+      setDraftPipelineId(activePipelineId);
+      setDraftStatus(statusFilter);
+      setDraftOwner(ownerFilter);
+      setDraftDateFrom(dateFromFilter);
+      setDraftDateTo(dateToFilter);
+      setDraftShowArchived(showArchived);
+    }
+    setFilterOpen((prev) => !prev);
+  };
+
+  const applyDraftFilters = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (dateRangeInvalid) return;
+    if (draftPipelineId && draftPipelineId !== selectedPipelineId) {
+      setSelectedPipelineId(draftPipelineId);
+      if (viewMode === 'board') setBoardLoading(true);
+    }
+    setStatusFilter(draftStatus);
+    setOwnerFilter(draftOwner);
+    setDateFromFilter(draftDateFrom);
+    setDateToFilter(draftDateTo);
+    setShowArchived(draftShowArchived);
+    setTablePage(1);
+    if (viewMode === 'table') setTableLoading(true);
+  };
+
+  const clearDraftFilters = () => {
+    setDraftPipelineId(defaultPipelineId);
+    setDraftStatus('');
+    setDraftOwner('');
+    setDraftDateFrom('');
+    setDraftDateTo('');
+    setDraftShowArchived(false);
+    setSelectedPipelineId('');
+    setStatusFilter('');
+    setOwnerFilter('');
+    setDateFromFilter('');
+    setDateToFilter('');
+    setShowArchived(false);
+    setTablePage(1);
+    if (viewMode === 'board') setBoardLoading(true);
+    else setTableLoading(true);
+  };
+
   const mappedBoardDeals = useMemo(() => {
     const byStage = new Map<string, DealWithVersion[]>();
     const byId = new Map<string, DealWithVersion>();
     if (!board) return { byStage, byId };
     board.columns.forEach((col) => {
       const mapped = col.deals.map(mapDealDto);
-      byStage.set(col.stage.id, mapped);
       mapped.forEach((item) => byId.set(item.deal.id, item));
+      const filtered = mapped.filter(({ deal }) => {
+        if (statusFilter && deal.closureStatus !== statusFilter) return false;
+        if (ownerFilter && deal.assignedEmployeeId !== ownerFilter) return false;
+        if (dateFromFilter || dateToFilter) {
+          if (!deal.expectedClosingDate) return false;
+          const ymd = toYmdInTimeZone(
+            deal.expectedClosingDate,
+            workspace.timeZone || 'UTC'
+          );
+          if (!ymd) return false;
+          if (dateFromFilter && ymd < dateFromFilter) return false;
+          if (dateToFilter && ymd > dateToFilter) return false;
+        }
+        return true;
+      });
+      byStage.set(col.stage.id, filtered);
     });
     return { byStage, byId };
-  }, [board]);
+  }, [board, statusFilter, ownerFilter, dateFromFilter, dateToFilter, workspace.timeZone]);
 
   const executeMoveStage = useCallback(
     async (
@@ -608,8 +487,6 @@ function DealsPageContent() {
       lostReason?: string
     ) => {
       setActionError(null);
-
-      // Snapshot board for revert on any error
       const previousBoard = board;
       const previousTable = tableItems;
 
@@ -704,7 +581,6 @@ function DealsPageContent() {
           description: `Moved to ${stageLabel}.`,
         });
       } catch (err) {
-        // Revert UI immediately on failure
         if (viewMode === 'board' && previousBoard) {
           setBoard(previousBoard);
         } else if (viewMode === 'table') {
@@ -749,43 +625,6 @@ function DealsPageContent() {
     },
     [canEdit, allStagesMap, executeMoveStage]
   );
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
-  );
-
-  const handleDragStart = (event: DragStartEvent) => {
-    setActiveDragDealId(String(event.active.id));
-  };
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    setActiveDragDealId(null);
-    const { active, over } = event;
-    if (!over || !board) return;
-
-    const dealId = String(active.id);
-    const activeItem = mappedBoardDeals.byId.get(dealId);
-    if (!activeItem) return;
-
-    const overId = String(over.id);
-    let targetStageId: string | null = null;
-
-    if (overId.startsWith('stage:')) {
-      targetStageId = overId.replace('stage:', '');
-    } else {
-      const overItem = mappedBoardDeals.byId.get(overId);
-      if (overItem) {
-        targetStageId = overItem.deal.dealStageId;
-      }
-    }
-
-    if (!targetStageId || targetStageId === activeItem.deal.dealStageId) {
-      return;
-    }
-
-    requestStageMove(activeItem.deal, targetStageId);
-  };
 
   const handleConfirmArchive = async () => {
     if (!archiveTarget) return;
@@ -835,9 +674,51 @@ function DealsPageContent() {
     [viewMode, mappedBoardDeals.byId, tableItems]
   );
 
-  const activeDragDeal = activeDragDealId
-    ? mappedBoardDeals.byId.get(activeDragDealId)?.deal ?? null
-    : null;
+  const hasBoardClientFilter = Boolean(
+    statusFilter || ownerFilter || dateFromFilter || dateToFilter
+  );
+
+  const lanes: LaneDefinition<Deal>[] = useMemo(() => {
+    if (!board) return [];
+    return board.columns.map((col) => {
+      const dealsInLane = (mappedBoardDeals.byStage.get(col.stage.id) ?? []).map(
+        (x) => x.deal
+      );
+      const count = hasBoardClientFilter ? dealsInLane.length : col.totals.count;
+      const totalValue = hasBoardClientFilter
+        ? dealsInLane.reduce((sum, d) => sum + (d.dealValue ?? 0), 0)
+        : col.totals.totalValue;
+      const isClosed =
+        col.stage.stageCategory === 'Won' || col.stage.stageCategory === 'Lost';
+
+      return {
+        id: col.stage.id,
+        label: col.stage.stageName,
+        dotColor: getLaneDotColor(col.stage.stageCategory),
+        count,
+        totalLabel: formatCurrency(totalValue, workspace.currencyCode),
+        subtitle: `${col.stage.probability}% probability`,
+        defaultCollapsed: isClosed,
+        items: dealsInLane,
+        emptyText: 'Drop a deal here',
+        hasMore: Boolean(!hasBoardClientFilter && col.hasMore),
+        isLoadingMore: Boolean(stageLoadingMore[col.stage.id]),
+        onLoadMore: () => void handleLoadMoreStage(col.stage.id),
+      };
+    });
+  }, [
+    board,
+    mappedBoardDeals.byStage,
+    hasBoardClientFilter,
+    workspace.currencyCode,
+    stageLoadingMore,
+    handleLoadMoreStage,
+  ]);
+
+  const totalPipelineDealCount = useMemo(
+    () => (board ? board.columns.reduce((sum, c) => sum + c.totals.count, 0) : 0),
+    [board]
+  );
 
   const tableColumns: TableColumn<DealWithVersion>[] = useMemo(
     () => [
@@ -853,7 +734,7 @@ function DealsPageContent() {
               {deal.dealName}
             </Link>
             <p className="text-[12px] text-[var(--text-muted)]">
-              {companyNames.get(deal.companyId) ?? 'Unknown Company'}
+              {formatDealCompanyLabel(deal)}
             </p>
           </div>
         ),
@@ -996,7 +877,6 @@ function DealsPageContent() {
       },
     ],
     [
-      companyNames,
       pipelines,
       allStagesMap,
       canEdit,
@@ -1028,7 +908,7 @@ function DealsPageContent() {
 
   return (
     <PermissionGate module="Deals" action="View">
-      <div className="space-y-5">
+      <div className="space-y-4">
         <PageHeader
           title="Deals"
           subtitle="Track opportunities across pipeline stages and close revenue."
@@ -1068,6 +948,31 @@ function DealsPageContent() {
               </div>
 
               <Button
+                type="button"
+                variant={filterOpen ? 'primary' : 'secondary'}
+                size="sm"
+                aria-expanded={filterOpen}
+                aria-controls="deals-filter-panel"
+                icon={<Filter className="h-3.5 w-3.5" />}
+                onClick={toggleFilterPanel}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  Filter
+                  {activeFilterCount > 0 && (
+                    <span
+                      className={`inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold ${
+                        filterOpen
+                          ? 'bg-white/25 text-white'
+                          : 'bg-[var(--accent)] text-white'
+                      }`}
+                    >
+                      {activeFilterCount}
+                    </span>
+                  )}
+                </span>
+              </Button>
+
+              <Button
                 variant="secondary"
                 size="sm"
                 onClick={reloadAll}
@@ -1089,115 +994,226 @@ function DealsPageContent() {
           }
         />
 
-        {/* Filters / Pipeline Switcher */}
-        <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3">
-          <div className="flex items-center gap-2">
-            <label
-              htmlFor="pipeline-switcher"
-              className="text-[12px] font-medium text-[var(--text-secondary)]"
-            >
-              Pipeline
-            </label>
-            <select
-              id="pipeline-switcher"
-              name="pipelineId"
-              value={activePipelineId}
-              disabled={pipelinesLoading || pipelines.length === 0}
-              onChange={(e) => {
-                setSelectedPipelineId(e.target.value);
-                setTablePage(1);
-                if (viewMode === 'board') setBoardLoading(true);
-                else setTableLoading(true);
-              }}
-              className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-            >
-              {pipelines
-                .filter((p) => p.isActive)
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.pipelineName}
-                    {p.isDefault ? ' (Default)' : ''}
-                  </option>
-                ))}
-            </select>
-          </div>
+        {/* Collapsible Horizontal Filter Panel (identical in Board & Table views) */}
+        {filterOpen && (
+          <div
+            id="deals-filter-panel"
+            role="region"
+            aria-label="Deals filters"
+            className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5"
+          >
+            <form onSubmit={applyDraftFilters} className="space-y-3">
+              <div
+                className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
+                  filterEmployeeOptions.length > 1
+                    ? 'lg:grid-cols-5'
+                    : 'lg:grid-cols-4'
+                }`}
+              >
+                <div className="space-y-1">
+                  <label
+                    htmlFor="deals-date-from"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Expected Close From
+                  </label>
+                  <input
+                    id="deals-date-from"
+                    name="dateFrom"
+                    type="date"
+                    value={draftDateFrom}
+                    onChange={(e) => setDraftDateFrom(e.target.value)}
+                    onInput={(e) =>
+                      setDraftDateFrom((e.target as HTMLInputElement).value)
+                    }
+                    className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
 
-          {viewMode === 'table' && (
-            <>
-              <div className="relative min-w-[200px] flex-1">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
-                <Input
-                  value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
-                  placeholder="Search deals..."
-                  className="pl-8"
-                />
+                <div className="space-y-1">
+                  <label
+                    htmlFor="deals-date-to"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Expected Close To
+                  </label>
+                  <input
+                    id="deals-date-to"
+                    name="dateTo"
+                    type="date"
+                    value={draftDateTo}
+                    onChange={(e) => setDraftDateTo(e.target.value)}
+                    onInput={(e) =>
+                      setDraftDateTo((e.target as HTMLInputElement).value)
+                    }
+                    className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="pipeline-switcher"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Pipeline
+                  </label>
+                  <select
+                    id="pipeline-switcher"
+                    name="pipelineId"
+                    value={draftPipelineId || activePipelineId}
+                    disabled={pipelinesLoading || pipelines.length === 0}
+                    onChange={(e) => setDraftPipelineId(e.target.value)}
+                    className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  >
+                    {pipelines
+                      .filter((p) => p.isActive)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.pipelineName}
+                          {p.isDefault ? ' (Default)' : ''}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="deals-status-filter"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Status
+                  </label>
+                  <select
+                    id="deals-status-filter"
+                    name="statusFilter"
+                    value={draftStatus}
+                    onChange={(e) =>
+                      setDraftStatus(
+                        e.target.value as '' | 'Open' | 'Won' | 'Lost'
+                      )
+                    }
+                    className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  >
+                    <option value="">All Statuses</option>
+                    <option value="Open">Open</option>
+                    <option value="Won">Won</option>
+                    <option value="Lost">Lost</option>
+                  </select>
+                </div>
+
+                {filterEmployeeOptions.length > 1 && (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="deals-owner-filter"
+                      className="block text-xs font-medium text-[var(--text-secondary)]"
+                    >
+                      Owner
+                    </label>
+                    <select
+                      id="deals-owner-filter"
+                      name="ownerFilter"
+                      value={draftOwner}
+                      onChange={(e) => setDraftOwner(e.target.value)}
+                      className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                    >
+                      <option value="">All Owners</option>
+                      {filterEmployeeOptions.map((emp) => (
+                        <option key={emp.id} value={emp.id}>
+                          {emp.id === currentUser.id ? 'Me' : emp.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
               </div>
 
-              <select
-                id="deals-status-filter"
-                name="statusFilter"
-                aria-label="Filter by status"
-                value={statusFilter}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  {(['Open', 'Won', 'Lost'] as const).map((st) => {
+                    const active = draftStatus === st;
+                    return (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() =>
+                          setDraftStatus((prev) => (prev === st ? '' : st))
+                        }
+                        className={`rounded-full border px-3 py-1 text-[13px] font-medium transition-colors cursor-pointer ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent)] text-white shadow-sm'
+                            : 'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-primary)] hover:border-[var(--accent)]/50 hover:bg-[var(--surface)]'
+                        }`}
+                      >
+                        {st}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    onClick={clearDraftFilters}
+                  >
+                    Clear
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    type="submit"
+                    disabled={dateRangeInvalid}
+                  >
+                    Apply
+                  </Button>
+                </div>
+              </div>
+              {dateRangeInvalid && (
+                <p role="alert" className="text-xs text-[var(--status-lost)]">
+                  Expected Close To date must be on or after From date.
+                </p>
+              )}
+            </form>
+          </div>
+        )}
+
+        {/* Search bar for Table View */}
+        {viewMode === 'table' && (
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative min-w-[200px] flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+              <Input
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search deals..."
+                className="pl-8"
+              />
+            </div>
+            <label
+              htmlFor="deals-show-archived"
+              className="inline-flex shrink-0 items-center gap-1.5 text-[13px] text-[var(--text-secondary)] cursor-pointer"
+            >
+              <input
+                id="deals-show-archived"
+                name="showArchived"
+                type="checkbox"
+                checked={showArchived}
                 onChange={(e) => {
-                  setStatusFilter(
-                    e.target.value as '' | 'Open' | 'Won' | 'Lost'
-                  );
+                  setShowArchived(e.target.checked);
+                  setDraftShowArchived(e.target.checked);
                   setTablePage(1);
                   setTableLoading(true);
                 }}
-                className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-              >
-                <option value="">All Statuses</option>
-                <option value="Open">Open</option>
-                <option value="Won">Won</option>
-                <option value="Lost">Lost</option>
-              </select>
-
-              <select
-                id="deals-owner-filter"
-                name="ownerFilter"
-                aria-label="Filter by owner"
-                value={ownerFilter}
-                onChange={(e) => {
-                  setOwnerFilter(e.target.value);
-                  setTablePage(1);
-                  setTableLoading(true);
-                }}
-                className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-              >
-                <option value="">All Owners</option>
-                {employees.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.fullName}
-                  </option>
-                ))}
-              </select>
-
-              <label
-                htmlFor="deals-show-archived"
-                className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)] cursor-pointer"
-              >
-                <input
-                  id="deals-show-archived"
-                  name="showArchived"
-                  type="checkbox"
-                  checked={showArchived}
-                  onChange={(e) => {
-                    setShowArchived(e.target.checked);
-                    setTablePage(1);
-                    setTableLoading(true);
-                  }}
-                  className="rounded border-[var(--border)]"
-                />
-                Show Archived
-              </label>
-            </>
-          )}
-        </div>
+                className="rounded border-[var(--border)]"
+              />
+              Show Archived
+            </label>
+          </div>
+        )}
 
         {(actionError || boardError || tableError || pipelinesError) && (
-          <div className="flex items-start justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-4 py-3 text-[13px] text-[var(--status-lost)]">
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-4 py-3 text-[13px] text-[var(--status-lost)]">
             <div className="flex items-start gap-2">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
@@ -1219,18 +1235,11 @@ function DealsPageContent() {
           </div>
         )}
 
-        {/* BOARD VIEW */}
+        {/* SWIMLANE BOARD VIEW */}
         {viewMode === 'board' && (
           <>
             {boardLoading && !board ? (
-              <div className="flex gap-4 overflow-x-auto pb-4">
-                {[1, 2, 3, 4].map((n) => (
-                  <div
-                    key={n}
-                    className="h-[380px] w-[300px] shrink-0 animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]"
-                  />
-                ))}
-              </div>
+              <LaneBoardSkeleton lanes={3} />
             ) : !board || board.columns.length === 0 ? (
               <EmptyState
                 icon={Briefcase}
@@ -1238,61 +1247,79 @@ function DealsPageContent() {
                 description="Create a pipeline and stages in Pipelines before tracking deals."
               />
             ) : (
-              <DndContext
-                sensors={sensors}
-                collisionDetection={closestCorners}
-                onDragStart={handleDragStart}
-                onDragEnd={handleDragEnd}
-              >
-                <div className="flex gap-4 overflow-x-auto pb-4">
-                  {board.columns.map((column) => (
-                    <BoardColumn
-                      key={column.stage.id}
-                      column={column}
-                      deals={(
-                        mappedBoardDeals.byStage.get(column.stage.id) ?? []
-                      ).map((x) => x.deal)}
-                      companyNames={companyNames}
-                      employeeNames={employeeNames}
+              <LaneBoard<Deal>
+                lanes={lanes}
+                canDrag={canEdit}
+                onMove={(dealId, _fromStageId, toStageId) => {
+                  const found = mappedBoardDeals.byId.get(dealId);
+                  if (found) requestStageMove(found.deal, toStageId);
+                }}
+                emptyState={
+                  totalPipelineDealCount === 0 ? (
+                    <EmptyState
+                      icon={Briefcase}
+                      title="No deals in this pipeline"
+                      description="Create your first deal to start tracking opportunities."
+                      actionLabel={canCreate ? 'New Deal' : undefined}
+                      onAction={
+                        canCreate
+                          ? () => {
+                              setEditingDeal(null);
+                              setIsFormOpen(true);
+                            }
+                          : undefined
+                      }
+                    />
+                  ) : undefined
+                }
+                renderCard={(deal) => {
+                  const stage = allStagesMap.get(deal.dealStageId);
+                  return (
+                    <CompactDealCard
+                      deal={deal}
+                      stageCategory={stage?.stageCategory ?? deal.closureStatus}
+                      stages={activePipelineStages}
+                      ownerName={
+                        deal.assignedEmployeeId
+                          ? (employeeNames.get(deal.assignedEmployeeId) ??
+                            'Assigned')
+                          : 'Unassigned'
+                      }
                       currencyCode={workspace.currencyCode}
                       timeZone={workspace.timeZone}
-                      canDrag={canEdit}
                       canEdit={canEdit}
                       canDelete={canDelete}
+                      onMoveToStage={requestStageMove}
                       onEdit={handleEditDeal}
                       onArchiveToggle={(d) => setArchiveTarget(d)}
                     />
-                  ))}
-                </div>
-
-                <DragOverlay>
-                  {activeDragDeal ? (
-                    <div className="w-[280px]">
-                      <DealCardBody
-                        deal={activeDragDeal}
-                        companyName={
-                          companyNames.get(activeDragDeal.companyId) ??
-                          'Unknown Company'
-                        }
-                        ownerName={
-                          activeDragDeal.assignedEmployeeId
-                            ? (employeeNames.get(
-                                activeDragDeal.assignedEmployeeId
-                              ) ?? 'Assigned')
-                            : 'Unassigned'
-                        }
-                        currencyCode={workspace.currencyCode}
-                        timeZone={workspace.timeZone}
-                        isDraggingOverlay
-                        onEdit={() => {}}
-                        onArchiveToggle={() => {}}
-                        canEdit={false}
-                        canDelete={false}
-                      />
-                    </div>
-                  ) : null}
-                </DragOverlay>
-              </DndContext>
+                  );
+                }}
+                renderDragPreview={(deal) => {
+                  const stage = allStagesMap.get(deal.dealStageId);
+                  return (
+                    <CompactDealCard
+                      deal={deal}
+                      stageCategory={stage?.stageCategory ?? deal.closureStatus}
+                      stages={activePipelineStages}
+                      ownerName={
+                        deal.assignedEmployeeId
+                          ? (employeeNames.get(deal.assignedEmployeeId) ??
+                            'Assigned')
+                          : 'Unassigned'
+                      }
+                      currencyCode={workspace.currencyCode}
+                      timeZone={workspace.timeZone}
+                      canEdit={false}
+                      canDelete={false}
+                      isPreview
+                      onMoveToStage={() => {}}
+                      onEdit={() => {}}
+                      onArchiveToggle={() => {}}
+                    />
+                  );
+                }}
+              />
             )}
           </>
         )}
@@ -1301,7 +1328,7 @@ function DealsPageContent() {
         {viewMode === 'table' && (
           <div className="space-y-3">
             {tableLoading ? (
-              <div className="h-[300px] animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]" />
+              <div className="h-[300px] animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]" />
             ) : tableItems.length === 0 ? (
               <EmptyState
                 icon={Briefcase}
@@ -1373,7 +1400,6 @@ function DealsPageContent() {
             initialOutcome={pendingOutcome.targetCategory}
             onConfirm={(_outcome, lostReason) => {
               const { deal, fromStageId, targetStageId } = pendingOutcome;
-              // If user toggled outcome inside modal, pick matching category stage if available
               const chosenStage =
                 activePipelineStages.find(
                   (s) => s.stageCategory === _outcome
@@ -1403,7 +1429,7 @@ export default function DealsPage() {
   return (
     <Suspense
       fallback={
-        <div className="h-[400px] animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]" />
+        <div className="h-[400px] animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]" />
       }
     >
       <DealsPageContent />

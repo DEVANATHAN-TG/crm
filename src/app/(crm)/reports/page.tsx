@@ -11,7 +11,10 @@ import React, {
 import { useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
+  ChevronDown,
   Download,
+  FileSpreadsheet,
+  FileText,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
@@ -48,7 +51,14 @@ import { useDateRangeFilter } from '@/hooks/useDateRangeFilter';
 import { formatCurrency } from '@/lib/formatters';
 import { LeadStatus } from '@/types/crm';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { Button, Input, Table, TableColumn, useToast } from '@/components/ui';
+import {
+  Button,
+  Input,
+  PopoverMenu,
+  Table,
+  TableColumn,
+  useToast,
+} from '@/components/ui';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { ReportsCapaTab } from '@/components/capa/ReportsCapaTab';
 
@@ -84,7 +94,7 @@ const TOOLTIP_STYLE: React.CSSProperties = {
   fontSize: '12px',
 };
 
-const emptySubscribe = () => () => {};
+const emptySubscribe = () => () => { };
 
 function ReportsPageContent() {
   const searchParams = useSearchParams();
@@ -496,21 +506,49 @@ function ReportsPageContent() {
         subtitle={`Live reporting aggregations (${workspace.currencyCode}, ${workspace.timeZone}).`}
         secondarySlot={
           <div className="flex flex-wrap items-center gap-2">
-            {canExportReports &&
-              (['csv', 'xlsx', 'pdf'] as ExportFormat[]).map((fmt) => (
-                <Button
-                  key={fmt}
-                  variant="secondary"
-                  size="sm"
-                  disabled={exportingFormat !== null}
-                  onClick={() => void handleExport(fmt)}
-                  icon={<Download className="h-3.5 w-3.5" />}
-                >
-                  {exportingFormat === fmt
-                    ? `Exporting...`
-                    : `Export ${fmt.toUpperCase()}`}
-                </Button>
-              ))}
+            {canExportReports && (
+              <PopoverMenu
+                align="right"
+                widthClassName="w-48"
+                ariaLabel="Export format"
+                items={[
+                  {
+                    id: 'csv',
+                    label: 'CSV',
+                    icon: <FileText className="h-4 w-4 text-[var(--text-muted)]" />,
+                    disabled: exportingFormat !== null,
+                  },
+                  {
+                    id: 'xlsx',
+                    label: 'Excel',
+                    icon: (
+                      <FileSpreadsheet className="h-4 w-4 text-[var(--text-muted)]" />
+                    ),
+                    disabled: exportingFormat !== null,
+                  },
+                  {
+                    id: 'pdf',
+                    label: 'PDF',
+                    icon: <FileText className="h-4 w-4 text-[var(--text-muted)]" />,
+                    disabled: exportingFormat !== null,
+                  },
+                ]}
+                onSelect={(item) => void handleExport(item.id as ExportFormat)}
+                trigger={
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={exportingFormat !== null}
+                    icon={<Download className="h-3.5 w-3.5" />}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {exportingFormat ? 'Exporting...' : 'Export'}
+                      <ChevronDown className="h-3.5 w-3.5 text-[var(--text-muted)]" />
+                    </span>
+                  </Button>
+                }
+              />
+            )}
             <Button
               variant="secondary"
               size="sm"
@@ -537,11 +575,10 @@ function ReportsPageContent() {
               setIsLoading(true);
               setError(null);
             }}
-            className={`rounded-[var(--radius-sm)] px-3.5 py-2 text-[13px] font-medium transition-colors cursor-pointer ${
-              activeTab === tab.key
-                ? 'bg-[var(--accent-subtle)] text-[var(--accent)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]'
-            }`}
+            className={`rounded-[var(--radius-sm)] px-3.5 py-2 text-[13px] font-medium transition-colors cursor-pointer ${activeTab === tab.key
+              ? 'bg-[var(--accent-subtle)] text-[var(--accent)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]'
+              }`}
           >
             {tab.label}
           </button>
@@ -550,11 +587,10 @@ function ReportsPageContent() {
           <button
             type="button"
             onClick={() => setActiveTab('capa')}
-            className={`rounded-[var(--radius-sm)] px-3.5 py-2 text-[13px] font-medium transition-colors cursor-pointer ${
-              activeTab === 'capa'
-                ? 'bg-[var(--accent-subtle)] text-[var(--accent)]'
-                : 'text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]'
-            }`}
+            className={`rounded-[var(--radius-sm)] px-3.5 py-2 text-[13px] font-medium transition-colors cursor-pointer ${activeTab === 'capa'
+              ? 'bg-[var(--accent-subtle)] text-[var(--accent)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]'
+              }`}
           >
             CR &amp; CAPA
           </button>

@@ -212,10 +212,11 @@ export interface EmployeeOptionApiDto {
 }
 
 export const employeesApi = {
-  listOptions: (params: { search?: string; limit?: number } = {}) => {
+  listOptions: (params: { search?: string; limit?: number; module?: ModuleKey } = {}) => {
     const qs = new URLSearchParams();
     if (params.search) qs.set('search', params.search);
     if (params.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params.module) qs.set('module', params.module);
     const query = qs.toString();
     return apiClient.get<EmployeeOptionApiDto[]>(
       `/api/employees/options${query ? `?${query}` : ''}`

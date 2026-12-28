@@ -13,7 +13,10 @@ import {
 } from "@/server/models";
 import {
   buildScopeFilter,
+  getDirectReportIds,
+  getScope,
   getScopedRecordOrThrow,
+  getSubordinateIds,
   hasAction,
   hasAuthority,
   requireAction,
@@ -204,14 +207,15 @@ export interface EmployeeOptionDto {
 
 export async function listEmployeeOptions(
   ctx: AuthContext,
-  params: { search?: string; limit?: number } = {}
+  params: { search?: string; limit?: number; module?: ModuleKey } = {}
 ): Promise<EmployeeOptionDto[]> {
   const canFetchOptions =
     hasAction(ctx.permissions, "Employees", "View") ||
     hasAction(ctx.permissions, "Leads", "Assign") ||
     hasAction(ctx.permissions, "Customers", "Assign") ||
     hasAction(ctx.permissions, "Deals", "Assign") ||
-    hasAction(ctx.permissions, "Tasks", "Assign");
+    hasAction(ctx.permissions, "Tasks", "Assign") ||
+    (params.module ? hasAction(ctx.permissions, params.module, "View") : false);
 
   if (!canFetchOptions) {
     throw new ForbiddenError(
@@ -227,11 +231,27 @@ export async function listEmployeeOptions(
     .select("employeeId")
     .lean();
 
-  const activeIds = activeAccounts.map((a) => a.employeeId);
-  if (activeIds.length === 0) return [];
+  let allowedIds: Types.ObjectId[] = activeAccounts.map((a) => a.employeeId);
+  if (allowedIds.length === 0) return [];
+
+  if (params.module) {
+    const scope = getScope(ctx.permissions, params.module);
+    if (scope !== "AllWorkspaceRecords") {
+      const scopedSet = new Set<string>([ctx.employeeId]);
+      if (scope === "DirectReports") {
+        const directIds = await getDirectReportIds(ctx.workspaceId, ctx.employeeId);
+        for (const id of directIds) scopedSet.add(id);
+      } else if (scope === "SubordinateHierarchy") {
+        const subIds = await getSubordinateIds(ctx.workspaceId, ctx.employeeId);
+        for (const id of subIds) scopedSet.add(id);
+      }
+      allowedIds = allowedIds.filter((id) => scopedSet.has(id.toString()));
+      if (allowedIds.length === 0) return [];
+    }
+  }
 
   const query: Record<string, unknown> = {
-    _id: { $in: activeIds },
+    _id: { $in: allowedIds },
     workspaceId: ctx.workspaceId,
     isArchived: false,
   };

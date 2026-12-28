@@ -95,7 +95,19 @@ export interface GlobalSearchResponse {
   capas?: SearchResultItem[];
 }
 
+export interface DashboardFilterOptionsResponse {
+  defaultPipelineId: string;
+  pipelines: Array<{ id: string; name: string }>;
+  employees: Array<{ id: string; fullName: string }>;
+}
+
 export const dashboardApi = {
+  getFilterOptions: (signal?: AbortSignal) =>
+    apiClient.get<DashboardFilterOptionsResponse>(
+      '/api/dashboard/filter-options',
+      { signal }
+    ),
+
   getDashboard: (params: DashboardQueryParams = {}, signal?: AbortSignal) => {
     const qs = new URLSearchParams();
     if (params.dateFrom) qs.set('dateFrom', params.dateFrom);

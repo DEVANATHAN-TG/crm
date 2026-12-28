@@ -67,6 +67,8 @@ export interface ListTasksParams {
   relatedEntityType?: BackendTaskRelatedEntityType;
   relatedEntityId?: string;
   isArchived?: boolean;
+  dateFrom?: string;
+  dateTo?: string;
 }
 
 export interface CreateTaskPayload {
@@ -160,6 +162,8 @@ export const tasksApi = {
     if (params.isArchived !== undefined) {
       qs.set('isArchived', String(params.isArchived));
     }
+    if (params.dateFrom) qs.set('dateFrom', params.dateFrom);
+    if (params.dateTo) qs.set('dateTo', params.dateTo);
 
     const query = qs.toString();
     const { data, meta } = await apiClient.getWithMeta<BackendTaskDto[]>(

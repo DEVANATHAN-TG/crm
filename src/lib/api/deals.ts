@@ -7,7 +7,10 @@ export interface BackendDealDto {
   workspaceId: string;
   dealName: string;
   companyId: string;
+  companyName?: string | null;
+  companyIsArchived?: boolean;
   contactId?: string | null;
+  contactName?: string | null;
   pipelineId: string;
   dealStageId: string;
   sourceLeadId?: string | null;
@@ -54,6 +57,7 @@ export interface DealBoardColumn {
   };
   deals: BackendDealDto[];
   totals: { count: number; totalValue: number };
+  hasMore?: boolean;
 }
 
 export interface DealBoardResponse {
@@ -62,6 +66,7 @@ export interface DealBoardResponse {
     pipelineName: string;
     isDefault: boolean;
   };
+  perStage?: number;
   columns: DealBoardColumn[];
 }
 
@@ -75,6 +80,8 @@ export interface ListDealsParams {
   companyId?: string;
   search?: string;
   isArchived?: boolean;
+  dateFrom?: string;
+  dateTo?: string;
 }
 
 export interface CreateDealPayload {
@@ -111,7 +118,10 @@ export function mapDealDto(dto: BackendDealDto): DealWithVersion {
       workspaceId: String(dto.workspaceId),
       dealName: dto.dealName,
       companyId: String(dto.companyId),
+      companyName: dto.companyName ?? undefined,
+      companyIsArchived: Boolean(dto.companyIsArchived),
       contactId: dto.contactId ? String(dto.contactId) : '',
+      contactName: dto.contactName ?? undefined,
       pipelineId: String(dto.pipelineId),
       dealStageId: String(dto.dealStageId),
       relatedLeadId: dto.sourceLeadId ? String(dto.sourceLeadId) : undefined,
@@ -173,6 +183,8 @@ export const dealsApi = {
     if (params.isArchived !== undefined) {
       qs.set('isArchived', String(params.isArchived));
     }
+    if (params.dateFrom) qs.set('dateFrom', params.dateFrom);
+    if (params.dateTo) qs.set('dateTo', params.dateTo);
 
     const query = qs.toString();
     const { data, meta } = await apiClient.getWithMeta<BackendDealDto[]>(
@@ -190,9 +202,11 @@ export const dealsApi = {
     };
   },
 
-  getBoard: (pipelineId?: string) => {
-    const qs = pipelineId ? `?pipelineId=${encodeURIComponent(pipelineId)}` : '';
-    return apiClient.get<DealBoardResponse>(`/api/deals/board${qs}`);
+  getBoard: (pipelineId?: string, perStage = 12) => {
+    const qs = new URLSearchParams();
+    if (pipelineId) qs.set('pipelineId', pipelineId);
+    qs.set('perStage', String(perStage));
+    return apiClient.get<DealBoardResponse>(`/api/deals/board?${qs.toString()}`);
   },
 
   getDeal: (id: string) =>

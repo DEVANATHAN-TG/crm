@@ -11,6 +11,7 @@ import {
   IDealDocument,
   Pipeline,
   PipelineStage,
+  Workspace,
 } from "@/server/models";
 import {
   buildScopeFilter,
@@ -19,6 +20,7 @@ import {
 } from "@/server/rbac";
 import { createNotification } from "@/server/services/notification.service";
 import { writeAuditLog } from "@/server/utils/audit";
+import { parseDateRange } from "@/server/utils/dateRange";
 import { buildDiff } from "@/server/utils/diff";
 import {
   ConflictError,
@@ -131,6 +133,67 @@ async function getStageColumnTotals(
   return result;
 }
 
+async function enrichDealsWithNames(
+  workspaceId: string,
+  deals: IDealDocument[]
+): Promise<
+  Array<
+    ReturnType<IDealDocument["toJSON"]> & {
+      companyName: string | null;
+      companyIsArchived: boolean;
+      contactName: string | null;
+    }
+  >
+> {
+  if (deals.length === 0) return [];
+
+  const companyIdSet = new Set<string>();
+  const contactIdSet = new Set<string>();
+  for (const d of deals) {
+    if (d.companyId) companyIdSet.add(d.companyId.toString());
+    if (d.contactId) contactIdSet.add(d.contactId.toString());
+  }
+
+  const companyIds = Array.from(companyIdSet).map((id) => new Types.ObjectId(id));
+  const contactIds = Array.from(contactIdSet).map((id) => new Types.ObjectId(id));
+
+  const [companies, contacts] = await Promise.all([
+    companyIds.length > 0
+      ? Company.find({ _id: { $in: companyIds }, workspaceId })
+          .select("companyName isArchived")
+          .lean()
+      : Promise.resolve([]),
+    contactIds.length > 0
+      ? Contact.find({ _id: { $in: contactIds }, workspaceId })
+          .select("fullName")
+          .lean()
+      : Promise.resolve([]),
+  ]);
+
+  const companyMap = new Map<string, { companyName: string; isArchived: boolean }>();
+  for (const c of companies) {
+    companyMap.set(c._id.toString(), {
+      companyName: c.companyName,
+      isArchived: Boolean(c.isArchived),
+    });
+  }
+  const contactMap = new Map<string, string>();
+  for (const ct of contacts) {
+    contactMap.set(ct._id.toString(), ct.fullName);
+  }
+
+  return deals.map((d) => {
+    const comp = d.companyId ? companyMap.get(d.companyId.toString()) : undefined;
+    const contactName = d.contactId ? contactMap.get(d.contactId.toString()) ?? null : null;
+    return {
+      ...d.toJSON(),
+      companyName: comp?.companyName ?? null,
+      companyIsArchived: comp?.isArchived ?? false,
+      contactName,
+    };
+  });
+}
+
 export async function listDeals(
   ctx: AuthContext,
   pagination: PaginationParams,
@@ -142,19 +205,52 @@ export async function listDeals(
     companyId?: string;
     search?: string;
     isArchived?: boolean;
+    dateFrom?: string;
+    dateTo?: string;
   }
-): Promise<{ items: IDealDocument[]; total: number }> {
+) {
   requireAction(ctx, "Deals", "View");
 
-  const scopeFilter = await buildScopeFilter(ctx, "Deals", {
-    ownerField: "createdBy",
-    assignedField: "assignedEmployeeId",
-  });
+  const [scopeFilter, workspace] = await Promise.all([
+    buildScopeFilter(ctx, "Deals", {
+      ownerField: "createdBy",
+      assignedField: "assignedEmployeeId",
+    }),
+    filters.dateFrom || filters.dateTo
+      ? Workspace.findById(ctx.workspaceId).select("timeZone").lean()
+      : Promise.resolve(null),
+  ]);
 
   const query: Record<string, unknown> = {
     ...scopeFilter,
     isArchived: filters.isArchived ?? false,
   };
+
+  if (filters.dateFrom || filters.dateTo) {
+    const timeZone = workspace?.timeZone ?? "UTC";
+    const closeFilter: Record<string, Date> = {};
+    if (filters.dateFrom && filters.dateTo) {
+      const range = parseDateRange(
+        { dateFrom: filters.dateFrom, dateTo: filters.dateTo },
+        timeZone
+      );
+      closeFilter.$gte = range.from;
+      closeFilter.$lt = range.toExclusive;
+    } else if (filters.dateFrom) {
+      const range = parseDateRange(
+        { dateFrom: filters.dateFrom, dateTo: filters.dateFrom },
+        timeZone
+      );
+      closeFilter.$gte = range.from;
+    } else if (filters.dateTo) {
+      const range = parseDateRange(
+        { dateFrom: filters.dateTo, dateTo: filters.dateTo },
+        timeZone
+      );
+      closeFilter.$lt = range.toExclusive;
+    }
+    query.expectedClosingDate = closeFilter;
+  }
 
   if (filters.pipelineId) {
     assertValidObjectId(filters.pipelineId, "pipelineId");
@@ -180,19 +276,26 @@ export async function listDeals(
     query.$or = [{ dealName: regex }, { serviceProduct: regex }];
   }
 
-  const [items, total] = await Promise.all([
+  const [rawItems, total] = await Promise.all([
     Deal.find(query)
-      .sort({ createdAt: -1 })
+      .sort({ expectedClosingDate: 1, createdAt: -1 })
       .skip(pagination.skip)
       .limit(pagination.limit),
     Deal.countDocuments(query),
   ]);
 
+  const items = await enrichDealsWithNames(ctx.workspaceId, rawItems);
   return { items, total };
 }
 
-export async function getDealsBoard(ctx: AuthContext, pipelineId?: string) {
+export async function getDealsBoard(
+  ctx: AuthContext,
+  pipelineId?: string,
+  perStage = 12
+) {
   requireAction(ctx, "Deals", "View");
+
+  const safePerStage = Math.min(Math.max(Math.floor(perStage) || 12, 1), 50);
 
   if (pipelineId) {
     assertValidObjectId(pipelineId, "pipelineId");
@@ -229,25 +332,35 @@ export async function getDealsBoard(ctx: AuthContext, pipelineId?: string) {
 
   const stageIds = stages.map((s) => s._id);
 
-  const [deals, columnTotals] = await Promise.all([
-    Deal.find({
-      ...scopeFilter,
-      pipelineId: pipeline._id,
-      isArchived: false,
-    }).sort({ createdAt: -1 }),
+  const [perStageResults, columnTotals] = await Promise.all([
+    Promise.all(
+      stages.map((stage) =>
+        Deal.find({
+          ...scopeFilter,
+          pipelineId: pipeline._id,
+          dealStageId: stage._id,
+          isArchived: false,
+        })
+          .sort({ expectedClosingDate: 1, createdAt: -1 })
+          .limit(safePerStage)
+      )
+    ),
     getStageColumnTotals(ctx, pipeline._id, stageIds),
   ]);
 
-  const dealsByStage = new Map<string, ReturnType<IDealDocument["toJSON"]>[]>();
-  for (const deal of deals) {
-    const sId = deal.dealStageId.toString();
-    const list = dealsByStage.get(sId) ?? [];
-    list.push(deal.toJSON());
-    dealsByStage.set(sId, list);
+  const allLoadedDeals = perStageResults.flat();
+  const enrichedAll = await enrichDealsWithNames(ctx.workspaceId, allLoadedDeals);
+  const enrichedById = new Map<string, (typeof enrichedAll)[number]>();
+  for (const item of enrichedAll) {
+    enrichedById.set(String(item._id), item);
   }
 
-  const columns = stages.map((stage) => {
+  const columns = stages.map((stage, idx) => {
     const sId = stage._id.toString();
+    const stageDeals = (perStageResults[idx] ?? [])
+      .map((d) => enrichedById.get(d._id.toString()))
+      .filter((x): x is (typeof enrichedAll)[number] => Boolean(x));
+    const totals = columnTotals[sId] ?? { count: 0, totalValue: 0 };
     return {
       stage: {
         id: sId,
@@ -256,8 +369,9 @@ export async function getDealsBoard(ctx: AuthContext, pipelineId?: string) {
         stageCategory: stage.stageCategory,
         probability: stage.probability,
       },
-      deals: dealsByStage.get(sId) ?? [],
-      totals: columnTotals[sId] ?? { count: 0, totalValue: 0 },
+      deals: stageDeals,
+      totals,
+      hasMore: totals.count > stageDeals.length,
     };
   });
 
@@ -267,6 +381,7 @@ export async function getDealsBoard(ctx: AuthContext, pipelineId?: string) {
       pipelineName: pipeline.pipelineName,
       isDefault: pipeline.isDefault,
     },
+    perStage: safePerStage,
     columns,
   };
 }
@@ -409,7 +524,7 @@ export async function getDealById(ctx: AuthContext, dealId: string) {
   const deal = await findScopedDeal(ctx, dealId);
 
   const [company, contact, stage, pipeline, histories] = await Promise.all([
-    Company.findById(deal.companyId).select("companyName industry").lean(),
+    Company.findById(deal.companyId).select("companyName industry isArchived").lean(),
     deal.contactId
       ? Contact.findById(deal.contactId).select("fullName email phone").lean()
       : Promise.resolve(null),
@@ -423,7 +538,12 @@ export async function getDealById(ctx: AuthContext, dealId: string) {
   ]);
 
   return {
-    deal,
+    deal: {
+      ...deal.toJSON(),
+      companyName: company?.companyName ?? null,
+      companyIsArchived: Boolean(company?.isArchived),
+      contactName: contact?.fullName ?? null,
+    },
     company,
     contact,
     stage,

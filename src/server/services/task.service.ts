@@ -23,6 +23,7 @@ import {
 } from "@/server/rbac";
 import { createNotification } from "@/server/services/notification.service";
 import { writeAuditLog } from "@/server/utils/audit";
+import { parseDateRange } from "@/server/utils/dateRange";
 import {
   ConflictError,
   ForbiddenError,
@@ -185,6 +186,8 @@ export async function listTasks(
     relatedEntityType?: TaskRelatedEntityType;
     relatedEntityId?: string;
     isArchived?: boolean;
+    dateFrom?: string;
+    dateTo?: string;
   }
 ) {
   requireAction(ctx, "Tasks", "View");
@@ -221,6 +224,42 @@ export async function listTasks(
     query.createdBy = ctx.employeeId;
   } else if (filters.segment === "assignedToMe") {
     query.assignedEmployeeId = ctx.employeeId;
+  }
+
+  if (filters.dateFrom || filters.dateTo) {
+    const dueRange: Record<string, Date> = {};
+    if (filters.dateFrom && filters.dateTo) {
+      const range = parseDateRange(
+        { dateFrom: filters.dateFrom, dateTo: filters.dateTo },
+        timeZone
+      );
+      dueRange.$gte = range.from;
+      dueRange.$lt = range.toExclusive;
+    } else if (filters.dateFrom) {
+      const range = parseDateRange(
+        { dateFrom: filters.dateFrom, dateTo: filters.dateFrom },
+        timeZone
+      );
+      dueRange.$gte = range.from;
+    } else if (filters.dateTo) {
+      const range = parseDateRange(
+        { dateFrom: filters.dateTo, dateTo: filters.dateTo },
+        timeZone
+      );
+      dueRange.$lt = range.toExclusive;
+    }
+
+    if (query.dueAt) {
+      const existing = query.dueAt;
+      delete query.dueAt;
+      query.$and = [
+        ...(Array.isArray(query.$and) ? query.$and : []),
+        { dueAt: existing },
+        { dueAt: dueRange },
+      ];
+    } else {
+      query.dueAt = dueRange;
+    }
   }
 
   if (filters.status) query.status = filters.status;

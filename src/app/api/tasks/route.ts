@@ -42,6 +42,8 @@ export const GET = withAuth(async (req, _context, auth) => {
   const relatedEntityTypeParam = searchParams.get("relatedEntityType")?.trim();
   const relatedEntityId = searchParams.get("relatedEntityId")?.trim() || undefined;
   const isArchivedParam = searchParams.get("isArchived");
+  const dateFrom = searchParams.get("dateFrom")?.trim() || undefined;
+  const dateTo = searchParams.get("dateTo")?.trim() || undefined;
 
   let segment: TaskSegment | undefined;
   if (segmentParam) {
@@ -96,6 +98,8 @@ export const GET = withAuth(async (req, _context, auth) => {
     relatedEntityType,
     relatedEntityId,
     isArchived,
+    dateFrom,
+    dateTo,
   });
 
   return ok(items, 200, {

@@ -103,6 +103,78 @@ export function getAllowedDashboardEmployeeIds(
   return [callerId];
 }
 
+export async function getDashboardFilterOptions(ctx: AuthContext) {
+  requireAction(ctx, "Dashboard", "View");
+
+  const maxAllowedScope = getScope(ctx.permissions, "Dashboard");
+
+  const [pipelines, employees] = await Promise.all([
+    Pipeline.find({
+      workspaceId: ctx.workspaceId,
+      isArchived: false,
+    })
+      .select("_id pipelineName isDefault")
+      .sort({ isDefault: -1, pipelineName: 1 })
+      .lean(),
+    (async () => {
+      if (maxAllowedScope === "AllWorkspaceRecords") {
+        return Employee.find({
+          workspaceId: ctx.workspaceId,
+          isArchived: false,
+        })
+          .select("_id fullName")
+          .sort({ fullName: 1 })
+          .lean();
+      }
+      if (maxAllowedScope === "DirectReports") {
+        const directIds = await getDirectReportIds(ctx.workspaceId, ctx.employeeId);
+        const ids = Array.from(new Set([ctx.employeeId, ...directIds]));
+        return Employee.find({
+          _id: { $in: ids },
+          workspaceId: ctx.workspaceId,
+          isArchived: false,
+        })
+          .select("_id fullName")
+          .sort({ fullName: 1 })
+          .lean();
+      }
+      if (maxAllowedScope === "SubordinateHierarchy") {
+        const subIds = await getSubordinateIds(ctx.workspaceId, ctx.employeeId);
+        const ids = Array.from(new Set([ctx.employeeId, ...subIds]));
+        return Employee.find({
+          _id: { $in: ids },
+          workspaceId: ctx.workspaceId,
+          isArchived: false,
+        })
+          .select("_id fullName")
+          .sort({ fullName: 1 })
+          .lean();
+      }
+      return Employee.find({
+        _id: ctx.employeeId,
+        workspaceId: ctx.workspaceId,
+        isArchived: false,
+      })
+        .select("_id fullName")
+        .lean();
+    })(),
+  ]);
+
+  const defaultPipe = pipelines.find((p) => p.isDefault) ?? pipelines[0];
+
+  return {
+    defaultPipelineId: defaultPipe ? defaultPipe._id.toString() : "",
+    pipelines: pipelines.map((p) => ({
+      id: p._id.toString(),
+      name: p.pipelineName,
+    })),
+    employees: employees.map((e) => ({
+      id: e._id.toString(),
+      fullName: e.fullName,
+    })),
+  };
+}
+
 export async function getDashboardData(
   ctx: AuthContext,
   input: DashboardQueryInput
@@ -116,8 +188,23 @@ export async function getDashboardData(
 
   const timeZone = workspace.timeZone || "UTC";
   const now = new Date();
+  // Dashboard defaults to today (workspace time zone) when dateFrom/dateTo are absent
+  const todayParts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const tp: Record<string, string> = {};
+  for (const p of todayParts) {
+    if (p.type !== "literal") tp[p.type] = p.value;
+  }
+  const todayLabel = `${tp.year}-${tp.month}-${tp.day}`;
   const { from, toExclusive, fromLabel, toLabel } = parseDateRange(
-    { dateFrom: input.dateFrom, dateTo: input.dateTo },
+    {
+      dateFrom: input.dateFrom ?? todayLabel,
+      dateTo: input.dateTo ?? todayLabel,
+    },
     timeZone,
     now
   );
@@ -237,20 +324,29 @@ export async function getDashboardData(
 
     const pipeline = input.pipelineId
       ? await Pipeline.findOne({
-          _id: input.pipelineId,
-          workspaceId: ctx.workspaceId,
-          isArchived: false,
-        }).lean()
+        _id: input.pipelineId,
+        workspaceId: ctx.workspaceId,
+        isArchived: false,
+      }).lean()
       : await Pipeline.findOne({
-          workspaceId: ctx.workspaceId,
-          isDefault: true,
-          isArchived: false,
-        }).lean();
+        workspaceId: ctx.workspaceId,
+        isDefault: true,
+        isArchived: false,
+      }).lean();
 
     const dealMatch = {
       ...baseScopeFilter,
       ...dateRangeFilter,
       isArchived: false,
+    };
+
+    // Monthly sales trend always ignores date filter and shows the last 6 months
+    const sixMonthsAgo = new Date(now.getTime() - 183 * 24 * 60 * 60 * 1000);
+    const trendMatch: Record<string, unknown> = {
+      ...baseScopeFilter,
+      createdAt: { $gte: sixMonthsAgo, $lte: now },
+      isArchived: false,
+      ...(pipeline ? { pipelineId: pipeline._id } : {}),
     };
 
     const [dealSummary, monthlyTrend] = await Promise.all([
@@ -273,7 +369,7 @@ export async function getDashboardData(
         count: number;
         totalValue: Types.Decimal128;
       }>([
-        { $match: dealMatch },
+        { $match: trendMatch },
         {
           $group: {
             _id: {

@@ -1,9 +1,10 @@
 'use client';
 
-import React, {
+import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
@@ -33,20 +34,24 @@ import {
 } from 'recharts';
 import { useAppSelector } from '@/store/hooks';
 import {
-  getScope,
   hasAction,
   selectCurrentPermissions,
-  selectCurrentUser,
-  VISIBILITY_SCOPE_LABELS,
-  VISIBILITY_SCOPE_ORDER,
 } from '@/store/rbac';
-import { VisibilityScope } from '@/types/crm';
-import { usePipelines } from '@/hooks/usePipelines';
-import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
 import { ApiError } from '@/lib/api/client';
-import { dashboardApi, DashboardResponse } from '@/lib/api/dashboard';
-import { employeesApi, flattenHierarchyNodes } from '@/lib/api/employees';
-import { useDateRangeFilter } from '@/hooks/useDateRangeFilter';
+import {
+  dashboardApi,
+  DashboardFilterOptionsResponse,
+  DashboardResponse,
+} from '@/lib/api/dashboard';
+import {
+  formatDateRangeLabel,
+  getWorkspaceTodayString,
+} from '@/lib/dateRange';
+import {
+  DashboardFilterButton,
+  DashboardFilterPanel,
+  DashboardFilterValues,
+} from '@/components/dashboard/DashboardFilterMenu';
 import { formatChangeSummary } from '@/lib/auditSummary';
 import { fromBackendTaskStatus } from '@/lib/api/tasks';
 import {
@@ -55,7 +60,7 @@ import {
   formatRelativeTime,
 } from '@/lib/formatters';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { Button, StatusDot } from '@/components/ui';
+import { StatusDot } from '@/components/ui';
 import { EmployeePerformanceWidget } from '@/components/dashboard/EmployeePerformanceWidget';
 
 const PIE_COLORS = [
@@ -124,153 +129,111 @@ export default function DashboardPage() {
 
   const isAuthenticated = useAppSelector((s) => s.auth.isAuthenticated);
   const workspace = useAppSelector((s) => s.workspace.workspace);
-  const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
   const canViewDashboard = hasAction(permissions, 'Dashboard', 'View');
-  const canViewEmployees = hasAction(permissions, 'Employees', 'View');
-  const maxAllowedScope = getScope(permissions, 'Dashboard');
 
-  const allowedScopes = useMemo(() => {
-    const maxIdx = VISIBILITY_SCOPE_ORDER.indexOf(maxAllowedScope);
-    return maxIdx >= 0
-      ? VISIBILITY_SCOPE_ORDER.slice(0, maxIdx + 1)
-      : ([maxAllowedScope] as VisibilityScope[]);
-  }, [maxAllowedScope]);
-
-  const { pipelines } = usePipelines();
-  const { employees } = useEmployeeOptions();
+  const todayStr = useMemo(
+    () => getWorkspaceTodayString(workspace.timeZone),
+    [workspace.timeZone]
+  );
 
   const [now, setNow] = useState<number | null>(null);
-  const {
-    draftFrom: draftDateFrom,
-    draftTo: draftDateTo,
-    appliedFrom: appliedDateFrom,
-    appliedTo: appliedDateTo,
-    validationError: dateRangeError,
-    setFrom: setDraftFrom,
-    setTo: setDraftTo,
-    apply: applyDateRange,
-    reset: resetDateRange,
-  } = useDateRangeFilter(workspace.timeZone);
-
-  useEffect(() => {
-    const id = requestAnimationFrame(() => {
-      setNow(Date.now());
+  const [filterOptions, setFilterOptions] =
+    useState<DashboardFilterOptionsResponse>({
+      defaultPipelineId: '',
+      pipelines: [],
+      employees: [],
     });
-    return () => cancelAnimationFrame(id);
-  }, []);
-  const [viewScope, setViewScope] = useState<VisibilityScope>(maxAllowedScope);
-  const [pipelineId, setPipelineId] = useState('');
-  const [targetEmployeeId, setTargetEmployeeId] = useState('');
+  const [appliedFilters, setAppliedFilters] = useState<DashboardFilterValues>({
+    dateFrom: todayStr,
+    dateTo: todayStr,
+    pipelineId: '',
+    targetEmployeeId: '',
+  });
   const [leadGroupBy, setLeadGroupBy] = useState<'source' | 'status'>('source');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterBtnRef = useRef<HTMLButtonElement>(null);
 
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
-  const [directReportIds, setDirectReportIds] = useState<string[]>([]);
-  const [subordinateIds, setSubordinateIds] = useState<string[]>([]);
-
-  const effectiveScope: VisibilityScope = allowedScopes.includes(viewScope)
-    ? viewScope
-    : maxAllowedScope;
 
   useEffect(() => {
-    if (
-      !isAuthenticated ||
-      !canViewEmployees ||
-      (effectiveScope !== 'DirectReports' &&
-        effectiveScope !== 'SubordinateHierarchy')
-    ) {
-      return;
-    }
-    let active = true;
-    employeesApi
-      .getHierarchy()
-      .then((res) => {
-        if (!active) return;
-        const flat = flattenHierarchyNodes(res.nodes);
-        const direct = flat.reportingHierarchy
-          .filter((h) => h.supervisorEmployeeId === currentUser.id)
-          .map((h) => h.employeeId);
-        const subs: string[] = [];
-        const queue = [...direct];
-        const visited = new Set<string>(direct);
-        while (queue.length > 0) {
-          const id = queue.shift()!;
-          subs.push(id);
-          for (const edge of flat.reportingHierarchy) {
-            if (edge.supervisorEmployeeId === id && !visited.has(edge.employeeId)) {
-              visited.add(edge.employeeId);
-              queue.push(edge.employeeId);
-            }
-          }
-        }
-        setDirectReportIds(direct);
-        setSubordinateIds(subs);
+    const id = requestAnimationFrame(() => setNow(Date.now()));
+    return () => cancelAnimationFrame(id);
+  }, []);
+
+  // Load scoped filter options once (active pipelines + in-scope employees)
+  useEffect(() => {
+    if (!isAuthenticated || !canViewDashboard) return;
+    const controller = new AbortController();
+    dashboardApi
+      .getFilterOptions(controller.signal)
+      .then((opts) => {
+        if (controller.signal.aborted) return;
+        setFilterOptions(opts);
+        setAppliedFilters((prev) => ({
+          ...prev,
+          pipelineId: prev.pipelineId || opts.defaultPipelineId,
+        }));
       })
-      .catch(() => {
-        // Fallback silently if hierarchy cannot be loaded
-      });
-    return () => {
-      active = false;
-    };
-  }, [isAuthenticated, canViewEmployees, effectiveScope, currentUser.id]);
+      .catch(() => {});
+    return () => controller.abort();
+  }, [isAuthenticated, canViewDashboard]);
 
-  const isSingleUserScope =
-    effectiveScope === 'OwnRecords' || effectiveScope === 'AssignedRecords';
+  const effectivePipelineId =
+    appliedFilters.pipelineId || filterOptions.defaultPipelineId;
 
-  const validEmployees = useMemo(() => {
-    if (isSingleUserScope) {
-      return currentUser.id ? [currentUser] : [];
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (
+      appliedFilters.dateFrom !== todayStr ||
+      appliedFilters.dateTo !== todayStr
+    ) {
+      count += 1;
     }
-    if (effectiveScope === 'DirectReports') {
-      const allowed = new Set([currentUser.id, ...directReportIds]);
-      const filtered = employees.filter((e) => allowed.has(e.id));
-      return filtered.length > 0 ? filtered : currentUser.id ? [currentUser] : [];
+    if (
+      effectivePipelineId &&
+      filterOptions.defaultPipelineId &&
+      effectivePipelineId !== filterOptions.defaultPipelineId
+    ) {
+      count += 1;
     }
-    if (effectiveScope === 'SubordinateHierarchy') {
-      const allowed = new Set([currentUser.id, ...subordinateIds]);
-      const filtered = employees.filter((e) => allowed.has(e.id));
-      return filtered.length > 0 ? filtered : currentUser.id ? [currentUser] : [];
+    if (appliedFilters.targetEmployeeId) {
+      count += 1;
     }
-    return employees;
-  }, [
-    isSingleUserScope,
-    effectiveScope,
-    currentUser,
-    directReportIds,
-    subordinateIds,
-    employees,
-  ]);
+    return count;
+  }, [appliedFilters, todayStr, effectivePipelineId, filterOptions.defaultPipelineId]);
 
-  const effectiveTargetEmployeeId = useMemo(() => {
-    if (!targetEmployeeId || isSingleUserScope) return '';
-    return validEmployees.some((e) => e.id === targetEmployeeId)
-      ? targetEmployeeId
-      : '';
-  }, [targetEmployeeId, isSingleUserScope, validEmployees]);
-
-  const activePipelineId = useMemo(() => {
-    if (pipelineId && pipelines.some((p) => p.id === pipelineId && p.isActive)) {
-      return pipelineId;
-    }
-    const def = pipelines.find((p) => p.isDefault && p.isActive);
-    return def?.id ?? '';
-  }, [pipelineId, pipelines]);
+  const summaryLine = useMemo(() => {
+    const rangeLabel = formatDateRangeLabel(
+      appliedFilters.dateFrom,
+      appliedFilters.dateTo,
+      workspace.timeZone
+    );
+    const pipeName =
+      filterOptions.pipelines.find((p) => p.id === effectivePipelineId)?.name ??
+      'Default pipeline';
+    const empName = appliedFilters.targetEmployeeId
+      ? (filterOptions.employees.find(
+          (e) => e.id === appliedFilters.targetEmployeeId
+        )?.fullName ?? 'Selected employee')
+      : 'All employees';
+    return `Showing: ${rangeLabel} · ${pipeName} · ${empName}`;
+  }, [appliedFilters, workspace.timeZone, filterOptions, effectivePipelineId]);
 
   useEffect(() => {
-    if (!isAuthenticated || !canViewDashboard || dateRangeError) return;
+    if (!isAuthenticated || !canViewDashboard) return;
     const controller = new AbortController();
 
     dashboardApi
       .getDashboard(
         {
-          dateFrom: appliedDateFrom || undefined,
-          dateTo: appliedDateTo || undefined,
-          viewScope: effectiveScope,
-          pipelineId: activePipelineId || undefined,
-          targetEmployeeId: effectiveTargetEmployeeId || undefined,
+          dateFrom: appliedFilters.dateFrom || undefined,
+          dateTo: appliedFilters.dateTo || undefined,
+          pipelineId: effectivePipelineId || undefined,
+          targetEmployeeId: appliedFilters.targetEmployeeId || undefined,
         },
         controller.signal
       )
@@ -297,35 +260,26 @@ export default function DashboardPage() {
   }, [
     isAuthenticated,
     canViewDashboard,
-    appliedDateFrom,
-    appliedDateTo,
-    dateRangeError,
-    effectiveScope,
-    activePipelineId,
-    effectiveTargetEmployeeId,
+    appliedFilters.dateFrom,
+    appliedFilters.dateTo,
+    appliedFilters.targetEmployeeId,
+    effectivePipelineId,
     reloadTick,
   ]);
 
   const reload = useCallback(() => {
-    applyDateRange();
-    if (!dateRangeError) {
-      setIsLoading(true);
-      setError(null);
-      setReloadTick((t) => t + 1);
-    }
-  }, [applyDateRange, dateRangeError]);
-
-  const handleReset = () => {
-    resetDateRange();
-    setViewScope(maxAllowedScope);
-    setPipelineId('');
-    setTargetEmployeeId('');
     setIsLoading(true);
     setError(null);
     setReloadTick((t) => t + 1);
-  };
+  }, []);
 
-  if (!canViewDashboard || allowedScopes.length === 0) {
+  const handleApplyFilters = useCallback((next: DashboardFilterValues) => {
+    setAppliedFilters(next);
+    setError(null);
+    setIsLoading(true);
+  }, []);
+
+  if (!canViewDashboard) {
     return (
       <div className="mx-auto max-w-lg py-16 text-center">
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--status-lost)]/10 text-[var(--status-lost)]">
@@ -335,7 +289,7 @@ export default function DashboardPage() {
           Access Restricted
         </h2>
         <p className="mt-1 text-sm text-[var(--text-secondary)]">
-          You do not have permission to view this dashboard scope.
+          You do not have permission to view the dashboard.
         </p>
       </div>
     );
@@ -359,177 +313,48 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        title="Dashboard"
-        subtitle={`Live overview for ${workspace.companyName} (${workspace.timeZone}).`}
-        secondarySlot={
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleReset}
-          >
-            Reset Filters
-          </Button>
-        }
-        actionLabel="Refresh"
-        actionIcon={<RefreshCw className="h-3.5 w-3.5" />}
-        onAction={reload}
-      />
-
-      {/* Filter Bar */}
-      <div className="flex flex-wrap items-end gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3.5">
-        <div className="space-y-1">
-          <label
-            htmlFor="dash-from"
-            className="block text-[11px] font-medium text-[var(--text-muted)]"
-          >
-            From
-          </label>
-          <input
-            id="dash-from"
-            name="dateFrom"
-            type="date"
-            value={draftDateFrom}
-            onChange={(e) => {
-              setDraftFrom(e.target.value);
-              if (e.target.value <= draftDateTo) setIsLoading(true);
-            }}
-            onInput={(e) => {
-              const val = e.currentTarget.value;
-              setDraftFrom(val);
-              if (val <= draftDateTo) setIsLoading(true);
-            }}
-            className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label
-            htmlFor="dash-to"
-            className="block text-[11px] font-medium text-[var(--text-muted)]"
-          >
-            To
-          </label>
-          <input
-            id="dash-to"
-            name="dateTo"
-            type="date"
-            value={draftDateTo}
-            onChange={(e) => {
-              setDraftTo(e.target.value);
-              if (draftDateFrom <= e.target.value) setIsLoading(true);
-            }}
-            onInput={(e) => {
-              const val = e.currentTarget.value;
-              setDraftTo(val);
-              if (draftDateFrom <= val) setIsLoading(true);
-            }}
-            className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label
-            htmlFor="dash-scope"
-            className="block text-[11px] font-medium text-[var(--text-muted)]"
-          >
-            Scope
-          </label>
-          <select
-            id="dash-scope"
-            name="viewScope"
-            value={effectiveScope}
-            onChange={(e) => {
-              const nextScope = e.target.value as VisibilityScope;
-              setViewScope(nextScope);
-              if (
-                nextScope === 'OwnRecords' ||
-                nextScope === 'AssignedRecords'
-              ) {
-                setTargetEmployeeId('');
-              }
-              setError(null);
-              setIsLoading(true);
-            }}
-            className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-          >
-            {allowedScopes.map((scope) => (
-              <option key={scope} value={scope}>
-                {VISIBILITY_SCOPE_LABELS[scope]}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {pipelines.filter((p) => p.isActive).length > 0 && (
-          <div className="space-y-1">
-            <label
-              htmlFor="dash-pipeline"
-              className="block text-[11px] font-medium text-[var(--text-muted)]"
-            >
-              Pipeline
-            </label>
-            <select
-              id="dash-pipeline"
-              name="pipelineId"
-              value={activePipelineId}
-              onChange={(e) => {
-                setPipelineId(e.target.value);
-                setIsLoading(true);
-              }}
-              className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-            >
-              {pipelines
-                .filter((p) => p.isActive)
-                .map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.pipelineName}
-                  </option>
-                ))}
-            </select>
-          </div>
-        )}
-
-        {validEmployees.length > 0 && (
-          <div className="space-y-1">
-            <label
-              htmlFor="dash-employee"
-              className="block text-[11px] font-medium text-[var(--text-muted)]"
-            >
-              Employee
-            </label>
-            <select
-              id="dash-employee"
-              name="targetEmployeeId"
-              value={isSingleUserScope ? currentUser.id : effectiveTargetEmployeeId}
-              disabled={isSingleUserScope}
-              onChange={(e) => {
-                setTargetEmployeeId(e.target.value);
-                setError(null);
-                setIsLoading(true);
-              }}
-              className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none disabled:cursor-not-allowed disabled:bg-[var(--surface-subtle)] disabled:opacity-70"
-            >
-              {!isSingleUserScope && <option value="">All in Scope</option>}
-              {validEmployees.map((emp) => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.fullName}
-                </option>
-              ))}
-            </select>
-            {isSingleUserScope && (
-              <p className="text-[10px] text-[var(--text-muted)]">
-                Switch scope to filter by employee
-              </p>
-            )}
-          </div>
-        )}
+      <div className="space-y-1">
+        <PageHeader
+          title="Dashboard"
+          subtitle={`Live overview for ${workspace.companyName} (${workspace.timeZone}).`}
+          secondarySlot={
+            <DashboardFilterButton
+              open={filterOpen}
+              activeFilterCount={activeFilterCount}
+              buttonRef={filterBtnRef}
+              onToggle={() => setFilterOpen((prev) => !prev)}
+            />
+          }
+          actionLabel="Refresh"
+          actionIcon={<RefreshCw className="h-3.5 w-3.5" />}
+          onAction={reload}
+        />
+        <p className="text-xs text-[var(--text-muted)]">{summaryLine}</p>
       </div>
 
-      {(dateRangeError || error) && (
+      {/* Inline collapsible vertical filter panel (no floating overlay) */}
+      <DashboardFilterPanel
+        open={filterOpen}
+        timeZone={workspace.timeZone}
+        applied={{
+          ...appliedFilters,
+          pipelineId: effectivePipelineId,
+        }}
+        defaultPipelineId={filterOptions.defaultPipelineId}
+        pipelines={filterOptions.pipelines}
+        employees={filterOptions.employees}
+        inlineError={error}
+        onApply={handleApplyFilters}
+        onClose={() => {
+          setFilterOpen(false);
+          filterBtnRef.current?.focus();
+        }}
+      />
+
+      {error && (
         <div className="flex items-center gap-2 rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-4 py-3 text-[13px] text-[var(--status-lost)]">
           <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{dateRangeError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 
@@ -723,7 +548,7 @@ export default function DashboardPage() {
               Open vs Won Value Trend
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
-              Monthly deal value ({workspace.timeZone})
+              Last 6 months ({workspace.timeZone})
             </p>
           </div>
           {!isClient ? (
@@ -859,7 +684,7 @@ export default function DashboardPage() {
 
             {data.recentActivities.length === 0 ? (
               <p className="px-5 py-8 text-center text-xs text-[var(--text-muted)]">
-                No recent activity.
+                No activity for the selected period.
               </p>
             ) : (
               <div className="divide-y divide-[var(--border)]">

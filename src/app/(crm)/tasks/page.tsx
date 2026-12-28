@@ -15,6 +15,7 @@ import {
   Circle,
   Clock,
   Edit3,
+  Filter,
   LayoutGrid,
   List,
   Plus,
@@ -25,8 +26,13 @@ import {
 } from 'lucide-react';
 import { TaskItem } from '@/types/crm';
 import { useAppSelector } from '@/store/hooks';
-import { hasAction, selectCurrentPermissions } from '@/store/rbac';
+import {
+  hasAction,
+  selectCurrentPermissions,
+  selectCurrentUser,
+} from '@/store/rbac';
 import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
+import { EmployeeOptionApiDto, employeesApi } from '@/lib/api/employees';
 import { ApiError } from '@/lib/api/client';
 import {
   mapTaskDto,
@@ -42,6 +48,7 @@ import {
   StatusDot,
   Table,
   TableColumn,
+  getInitials,
   useToast,
 } from '@/components/ui';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -49,6 +56,12 @@ import { PermissionGate } from '@/components/shared/PermissionGate';
 import { ArchiveConfirmModal } from '@/components/shared/ArchiveConfirmModal';
 import { Pagination } from '@/components/shared/Pagination';
 import { EmptyState } from '@/components/shared/EmptyState';
+import {
+  LaneBoard,
+  LaneBoardSkeleton,
+  LaneDefinition,
+  LaneDotColor,
+} from '@/components/shared/LaneBoard';
 import { TaskFormModal } from '@/components/tasks/TaskFormModal';
 import { getRelatedEntityInfo } from '@/components/tasks/taskHelpers';
 
@@ -72,31 +85,33 @@ const PRIORITY_OPTIONS: TaskItem['priority'][] = [
 const BOARD_COLUMNS: Array<{
   key: BoardKey;
   title: string;
-  tone: 'lost' | 'proposal' | 'qualified' | 'won';
+  dotColor: LaneDotColor;
+  defaultCollapsed?: boolean;
   emptyText: string;
 }> = [
   {
     key: 'overdue',
     title: 'Overdue',
-    tone: 'lost',
+    dotColor: 'red',
     emptyText: 'No overdue tasks.',
   },
   {
     key: 'today',
     title: 'Due Today',
-    tone: 'proposal',
+    dotColor: 'amber',
     emptyText: 'Nothing due today.',
   },
   {
     key: 'upcoming',
     title: 'Upcoming',
-    tone: 'qualified',
+    dotColor: 'blue',
     emptyText: 'No upcoming tasks.',
   },
   {
     key: 'completed',
     title: 'Completed & Closed',
-    tone: 'won',
+    dotColor: 'gray',
+    defaultCollapsed: true,
     emptyText: 'No completed tasks yet.',
   },
 ];
@@ -128,8 +143,12 @@ const EMPTY_BOARD: BoardState = {
 function TasksPageContent() {
   const { toast } = useToast();
   const workspace = useAppSelector((s) => s.workspace.workspace);
+  const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
   const { employees } = useEmployeeOptions();
+  const [filterEmployeeOptions, setFilterEmployeeOptions] = useState<
+    EmployeeOptionApiDto[]
+  >([]);
 
   const canView = hasAction(permissions, 'Tasks', 'View');
   const canCreate = hasAction(permissions, 'Tasks', 'Create');
@@ -152,6 +171,16 @@ function TasksPageContent() {
   const [ownerFilter, setOwnerFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [showArchived, setShowArchived] = useState(false);
+  const [dateFromFilter, setDateFromFilter] = useState('');
+  const [dateToFilter, setDateToFilter] = useState('');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [draftPriority, setDraftPriority] = useState('');
+  const [draftType, setDraftType] = useState('');
+  const [draftOwner, setDraftOwner] = useState('');
+  const [draftStatus, setDraftStatus] = useState('');
+  const [draftDateFrom, setDraftDateFrom] = useState('');
+  const [draftDateTo, setDraftDateTo] = useState('');
+  const [draftShowArchived, setDraftShowArchived] = useState(false);
 
   // Board state (uses backend segment param for timezone consistency)
   const [board, setBoard] = useState<BoardState>(EMPTY_BOARD);
@@ -180,6 +209,83 @@ function TasksPageContent() {
 
   const isAuthenticated = useAppSelector((s) => s.auth.isAuthenticated);
 
+  // Load scoped employee options for the Assignee filter dropdown
+  useEffect(() => {
+    if (!isAuthenticated || !canView) return;
+    let active = true;
+    employeesApi
+      .listOptions({ module: 'Tasks', limit: 100 })
+      .then((items) => {
+        if (active) setFilterEmployeeOptions(items);
+      })
+      .catch(() => {
+        if (active) setFilterEmployeeOptions([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, canView]);
+
+  const dateRangeInvalid = Boolean(
+    draftDateFrom && draftDateTo && draftDateTo < draftDateFrom
+  );
+
+  const activeFilterCount =
+    (priorityFilter ? 1 : 0) +
+    (typeFilter ? 1 : 0) +
+    (ownerFilter ? 1 : 0) +
+    (dateFromFilter || dateToFilter ? 1 : 0) +
+    (viewMode === 'table' && statusFilter ? 1 : 0) +
+    (viewMode === 'table' && showArchived ? 1 : 0);
+
+  const toggleFilterPanel = () => {
+    if (!filterOpen) {
+      setDraftPriority(priorityFilter);
+      setDraftType(typeFilter);
+      setDraftOwner(ownerFilter);
+      setDraftStatus(statusFilter);
+      setDraftDateFrom(dateFromFilter);
+      setDraftDateTo(dateToFilter);
+      setDraftShowArchived(showArchived);
+    }
+    setFilterOpen((prev) => !prev);
+  };
+
+  const applyDraftFilters = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (dateRangeInvalid) return;
+    setPriorityFilter(draftPriority);
+    setTypeFilter(draftType);
+    setOwnerFilter(draftOwner);
+    setStatusFilter(draftStatus);
+    setDateFromFilter(draftDateFrom);
+    setDateToFilter(draftDateTo);
+    setShowArchived(draftShowArchived);
+    setTablePage(1);
+    if (viewMode === 'board') setBoardLoading(true);
+    else setTableLoading(true);
+  };
+
+  const clearDraftFilters = () => {
+    setDraftPriority('');
+    setDraftType('');
+    setDraftOwner('');
+    setDraftStatus('');
+    setDraftDateFrom('');
+    setDraftDateTo('');
+    setDraftShowArchived(false);
+    setPriorityFilter('');
+    setTypeFilter('');
+    setOwnerFilter('');
+    setStatusFilter('');
+    setDateFromFilter('');
+    setDateToFilter('');
+    setShowArchived(false);
+    setTablePage(1);
+    if (viewMode === 'board') setBoardLoading(true);
+    else setTableLoading(true);
+  };
+
   // Load Focus Board using 4 backend segment queries
   useEffect(() => {
     if (!isAuthenticated || !canView || viewMode !== 'board') return;
@@ -191,6 +297,8 @@ function TasksPageContent() {
       taskType: (typeFilter || undefined) as TaskItem['taskType'] | undefined,
       assignedEmployeeId: ownerFilter || undefined,
       isArchived: false,
+      dateFrom: dateFromFilter || undefined,
+      dateTo: dateToFilter || undefined,
     };
 
     Promise.all([
@@ -246,6 +354,8 @@ function TasksPageContent() {
     priorityFilter,
     typeFilter,
     ownerFilter,
+    dateFromFilter,
+    dateToFilter,
     boardReloadTick,
   ]);
 
@@ -265,6 +375,8 @@ function TasksPageContent() {
           taskType: (typeFilter || undefined) as TaskItem['taskType'] | undefined,
           assignedEmployeeId: ownerFilter || undefined,
           isArchived: showArchived,
+          dateFrom: dateFromFilter || undefined,
+          dateTo: dateToFilter || undefined,
         },
         controller.signal
       )
@@ -304,6 +416,8 @@ function TasksPageContent() {
     typeFilter,
     ownerFilter,
     showArchived,
+    dateFromFilter,
+    dateToFilter,
     tableReloadTick,
   ]);
 
@@ -754,6 +868,31 @@ function TasksPageContent() {
               </div>
 
               <Button
+                type="button"
+                variant={filterOpen ? 'primary' : 'secondary'}
+                size="sm"
+                aria-expanded={filterOpen}
+                aria-controls="tasks-filter-panel"
+                icon={<Filter className="h-3.5 w-3.5" />}
+                onClick={toggleFilterPanel}
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  Filter
+                  {activeFilterCount > 0 && (
+                    <span
+                      className={`inline-flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[10px] font-semibold ${
+                        filterOpen
+                          ? 'bg-white/25 text-white'
+                          : 'bg-[var(--accent)] text-white'
+                      }`}
+                    >
+                      {activeFilterCount}
+                    </span>
+                  )}
+                </span>
+              </Button>
+
+              <Button
                 variant="secondary"
                 size="sm"
                 onClick={reloadAll}
@@ -775,97 +914,212 @@ function TasksPageContent() {
           }
         />
 
-        {/* Segment Tabs for Table View */}
-        {viewMode === 'table' && (
-          <div className="flex flex-wrap gap-1.5 border-b border-[var(--border)] pb-2">
-            {SEGMENT_TABS.map((tab) => {
-              const active = segment === tab.key;
-              return (
-                <button
-                  key={tab.key || 'all'}
-                  type="button"
-                  onClick={() => {
-                    setSegment(tab.key);
-                    setTablePage(1);
-                    setTableLoading(true);
-                  }}
-                  className={`rounded-[var(--radius-sm)] px-3 py-1.5 text-[12px] font-medium transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-[var(--accent-subtle)] text-[var(--accent)]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]'
-                  }`}
+        {/* Collapsible Horizontal Filter Panel */}
+        {filterOpen && (
+          <div
+            id="tasks-filter-panel"
+            role="region"
+            aria-label="Tasks filters"
+            className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5"
+          >
+            <form onSubmit={applyDraftFilters} className="space-y-3">
+              <div
+                className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
+                  filterEmployeeOptions.length > 1
+                    ? 'lg:grid-cols-5'
+                    : 'lg:grid-cols-4'
+                }`}
+              >
+                <div className="space-y-1">
+                  <label
+                    htmlFor="tasks-date-from"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    From
+                  </label>
+                  <input
+                    id="tasks-date-from"
+                    name="dateFrom"
+                    type="date"
+                    value={draftDateFrom}
+                    onChange={(e) => setDraftDateFrom(e.target.value)}
+                    onInput={(e) =>
+                      setDraftDateFrom((e.target as HTMLInputElement).value)
+                    }
+                    className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="tasks-date-to"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    To
+                  </label>
+                  <input
+                    id="tasks-date-to"
+                    name="dateTo"
+                    type="date"
+                    value={draftDateTo}
+                    onChange={(e) => setDraftDateTo(e.target.value)}
+                    onInput={(e) =>
+                      setDraftDateTo((e.target as HTMLInputElement).value)
+                    }
+                    className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="tasks-priority-filter"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Priority
+                  </label>
+                  <select
+                    id="tasks-priority-filter"
+                    name="priorityFilter"
+                    value={draftPriority}
+                    onChange={(e) => setDraftPriority(e.target.value)}
+                    className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  >
+                    <option value="">All Priorities</option>
+                    {PRIORITY_OPTIONS.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="tasks-type-filter"
+                    className="block text-xs font-medium text-[var(--text-secondary)]"
+                  >
+                    Type
+                  </label>
+                  <select
+                    id="tasks-type-filter"
+                    name="typeFilter"
+                    value={draftType}
+                    onChange={(e) => setDraftType(e.target.value)}
+                    className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                  >
+                    <option value="">All Types</option>
+                    <option value="FollowUp">Follow-up</option>
+                    <option value="Task">Task</option>
+                  </select>
+                </div>
+
+                {filterEmployeeOptions.length > 1 && (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="tasks-owner-filter"
+                      className="block text-xs font-medium text-[var(--text-secondary)]"
+                    >
+                      Assignee
+                    </label>
+                    <select
+                      id="tasks-owner-filter"
+                      name="ownerFilter"
+                      value={draftOwner}
+                      onChange={(e) => setDraftOwner(e.target.value)}
+                      className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                    >
+                      <option value="">All Assignees</option>
+                      {filterEmployeeOptions.map((emp) => (
+                        <option key={emp.id} value={emp.id}>
+                          {emp.id === currentUser.id ? 'Me' : emp.fullName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] pt-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  {PRIORITY_OPTIONS.map((p) => {
+                    const active = draftPriority === p;
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() =>
+                          setDraftPriority((prev) => (prev === p ? '' : p))
+                        }
+                        className={`rounded-full border px-3 py-1 text-[13px] font-medium transition-colors cursor-pointer ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent)] text-white shadow-sm'
+                            : 'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--text-primary)] hover:border-[var(--accent)]/50 hover:bg-[var(--surface)]'
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    onClick={clearDraftFilters}
+                  >
+                    Clear
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    type="submit"
+                    disabled={dateRangeInvalid}
+                  >
+                    Apply
+                  </Button>
+                </div>
+              </div>
+              {dateRangeInvalid && (
+                <p
+                  role="alert"
+                  className="text-xs text-[var(--status-lost)]"
                 >
-                  {tab.label}
-                </button>
-              );
-            })}
+                  To date must be on or after From date.
+                </p>
+              )}
+            </form>
           </div>
         )}
 
-        {/* Filters */}
-        <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3">
-          <select
-            id="tasks-priority-filter"
-            name="priorityFilter"
-            aria-label="Filter by priority"
-            value={priorityFilter}
-            onChange={(e) => {
-              setPriorityFilter(e.target.value);
-              setTablePage(1);
-              if (viewMode === 'board') setBoardLoading(true);
-              else setTableLoading(true);
-            }}
-            className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-          >
-            <option value="">All Priorities</option>
-            {PRIORITY_OPTIONS.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-
-          <select
-            id="tasks-type-filter"
-            name="typeFilter"
-            aria-label="Filter by type"
-            value={typeFilter}
-            onChange={(e) => {
-              setTypeFilter(e.target.value);
-              setTablePage(1);
-              if (viewMode === 'board') setBoardLoading(true);
-              else setTableLoading(true);
-            }}
-            className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-          >
-            <option value="">All Types</option>
-            <option value="FollowUp">Follow-up</option>
-            <option value="Task">Task</option>
-          </select>
-
-          <select
-            id="tasks-owner-filter"
-            name="ownerFilter"
-            aria-label="Filter by assignee"
-            value={ownerFilter}
-            onChange={(e) => {
-              setOwnerFilter(e.target.value);
-              setTablePage(1);
-              if (viewMode === 'board') setBoardLoading(true);
-              else setTableLoading(true);
-            }}
-            className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
-          >
-            <option value="">All Assignees</option>
-            {employees.map((emp) => (
-              <option key={emp.id} value={emp.id}>
-                {emp.fullName}
-              </option>
-            ))}
-          </select>
-
-          {viewMode === 'table' && (
-            <>
+        {/* Segment Tabs for Table View */}
+        {viewMode === 'table' && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2">
+            <div className="flex flex-wrap gap-1.5">
+              {SEGMENT_TABS.map((tab) => {
+                const active = segment === tab.key;
+                return (
+                  <button
+                    key={tab.key || 'all'}
+                    type="button"
+                    onClick={() => {
+                      setSegment(tab.key);
+                      setTablePage(1);
+                      setTableLoading(true);
+                    }}
+                    className={`rounded-[var(--radius-sm)] px-3 py-1.5 text-[12px] font-medium transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[var(--accent-subtle)] text-[var(--accent)]'
+                        : 'text-[var(--text-secondary)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
               <select
                 id="tasks-status-filter"
                 name="statusFilter"
@@ -873,10 +1127,11 @@ function TasksPageContent() {
                 value={statusFilter}
                 onChange={(e) => {
                   setStatusFilter(e.target.value);
+                  setDraftStatus(e.target.value);
                   setTablePage(1);
                   setTableLoading(true);
                 }}
-                className="h-9 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                className="h-8 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2 text-[12px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
               >
                 <option value="">All Statuses</option>
                 {STATUS_OPTIONS.map((s) => (
@@ -885,10 +1140,9 @@ function TasksPageContent() {
                   </option>
                 ))}
               </select>
-
               <label
                 htmlFor="tasks-show-archived"
-                className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)] cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-1.5 text-[12px] text-[var(--text-secondary)] cursor-pointer"
               >
                 <input
                   id="tasks-show-archived"
@@ -897,6 +1151,7 @@ function TasksPageContent() {
                   checked={showArchived}
                   onChange={(e) => {
                     setShowArchived(e.target.checked);
+                    setDraftShowArchived(e.target.checked);
                     setTablePage(1);
                     setTableLoading(true);
                   }}
@@ -904,9 +1159,9 @@ function TasksPageContent() {
                 />
                 Show Archived
               </label>
-            </>
-          )}
-        </div>
+            </div>
+          </div>
+        )}
 
         {(actionError || boardError || tableError) && (
           <div className="flex items-start justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--status-lost)]/30 bg-[var(--status-lost)]/10 px-4 py-3 text-[13px] text-[var(--status-lost)]">
@@ -937,167 +1192,171 @@ function TasksPageContent() {
           </div>
         )}
 
-        {/* FOCUS BOARD */}
+        {/* FOCUS BOARD (Swimlanes, derived buckets — drag disabled) */}
         {viewMode === 'board' && (
           <>
             {boardLoading ? (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-                {[1, 2, 3, 4].map((n) => (
-                  <div
-                    key={n}
-                    className="h-[340px] animate-pulse rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]"
-                  />
-                ))}
-              </div>
+              <LaneBoardSkeleton lanes={3} />
             ) : (
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-                {BOARD_COLUMNS.map((col) => {
-                  const bucket = board[col.key];
-                  return (
-                    <div
-                      key={col.key}
-                      className="flex flex-col rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-subtle)]/60"
-                    >
-                      <div className="flex items-center justify-between border-b border-[var(--border)] px-3.5 py-3">
-                        <div className="flex items-center gap-2">
-                          <StatusDot status={col.title} tone={col.tone} dotOnly />
-                          <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">
-                            {col.title}
-                          </h3>
-                        </div>
-                        <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-1.5 text-[11px] font-semibold tabular-nums text-[var(--text-secondary)]">
-                          {bucket.total}
-                        </span>
-                      </div>
+              (() => {
+                type TaskLaneItem = TaskWithMeta & { id: string };
+                const lanes: LaneDefinition<TaskLaneItem>[] = BOARD_COLUMNS.map(
+                  (col) => {
+                    const bucket = board[col.key];
+                    return {
+                      id: col.key,
+                      label: col.title,
+                      dotColor: col.dotColor,
+                      count: bucket.total,
+                      defaultCollapsed: col.defaultCollapsed,
+                      emptyText: col.emptyText,
+                      items: bucket.items.map((item) => ({
+                        ...item,
+                        id: item.task.id,
+                      })),
+                    };
+                  }
+                );
 
-                      <div className="flex min-h-[240px] flex-1 flex-col gap-2.5 p-2.5">
-                        {bucket.items.length === 0 ? (
-                          <div className="flex flex-1 items-center justify-center rounded-[var(--radius-sm)] border border-dashed border-[var(--border)] p-4 text-center text-[12px] text-[var(--text-muted)]">
-                            {col.emptyText}
+                return (
+                  <LaneBoard<TaskLaneItem>
+                    lanes={lanes}
+                    canDrag={false}
+                    renderCard={(item, { laneId }) => {
+                      const { task, relatedEntity } = item;
+                      const isDone =
+                        task.status === 'Completed' ||
+                        task.status === 'Cancelled';
+                      const isOverdue = laneId === 'overdue' && !isDone;
+                      const rel = getRelatedEntityInfo(relatedEntity);
+                      const assigneeName =
+                        employeeNames.get(task.assignedEmployeeId) ?? 'Assigned';
+                      const firstName = assigneeName.split(/\s+/)[0] || assigneeName;
+
+                      return (
+                        <div className="group flex h-[86px] flex-col justify-between rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 shadow-xs transition-shadow hover:border-[var(--border-strong)] hover:shadow-sm">
+                          {/* Row 1: checkbox + title | priority */}
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              aria-label={
+                                isDone
+                                  ? `Reopen ${task.taskTitle}`
+                                  : `Complete ${task.taskTitle}`
+                              }
+                              onClick={() => void handleToggleComplete(item)}
+                              className="shrink-0 text-[var(--text-muted)] hover:text-[var(--status-won)] cursor-pointer"
+                            >
+                              {isDone ? (
+                                <CheckCircle2 className="h-4 w-4 text-[var(--status-won)]" />
+                              ) : (
+                                <Circle className="h-4 w-4" />
+                              )}
+                            </button>
+                            <span
+                              title={task.taskTitle}
+                              onClick={() => {
+                                if (canEdit) {
+                                  setEditingItem(item);
+                                  setIsFormOpen(true);
+                                }
+                              }}
+                              className={`min-w-0 flex-1 truncate text-[13px] font-semibold ${
+                                isDone
+                                  ? 'line-through text-[var(--text-muted)]'
+                                  : 'text-[var(--text-primary)]'
+                              } ${canEdit ? 'cursor-pointer hover:text-[var(--accent)]' : ''}`}
+                            >
+                              {task.taskTitle}
+                            </span>
+                            <div className="shrink-0">
+                              <StatusDot status={task.priority} />
+                            </div>
                           </div>
-                        ) : (
-                          bucket.items.map((item) => {
-                            const { task, relatedEntity } = item;
-                            const isDone =
-                              task.status === 'Completed' ||
-                              task.status === 'Cancelled';
-                            const rel = getRelatedEntityInfo(relatedEntity);
 
-                            return (
-                              <div
-                                key={task.id}
-                                className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-[var(--shadow-xs)]"
+                          {/* Row 2: related entity */}
+                          <div className="truncate pl-6 text-[11px] text-[var(--text-muted)]">
+                            {rel.href ? (
+                              <Link
+                                href={rel.href}
+                                className="hover:text-[var(--accent)] hover:underline"
                               >
-                                <div className="flex items-start gap-2.5">
-                                  <button
-                                    type="button"
-                                    aria-label={
-                                      isDone
-                                        ? `Reopen ${task.taskTitle}`
-                                        : `Complete ${task.taskTitle}`
-                                    }
-                                    onClick={() =>
-                                      void handleToggleComplete(item)
-                                    }
-                                    className="mt-0.5 shrink-0 text-[var(--text-muted)] hover:text-[var(--status-won)] cursor-pointer"
-                                  >
-                                    {isDone ? (
-                                      <CheckCircle2 className="h-4 w-4 text-[var(--status-won)]" />
-                                    ) : (
-                                      <Circle className="h-4 w-4" />
-                                    )}
-                                  </button>
+                                {rel.label}
+                              </Link>
+                            ) : (
+                              <span>{rel.label}</span>
+                            )}
+                          </div>
 
-                                  <div className="min-w-0 flex-1">
-                                    <p
-                                      className={`text-[13px] font-semibold leading-snug ${
-                                        isDone
-                                          ? 'line-through text-[var(--text-muted)]'
-                                          : 'text-[var(--text-primary)]'
-                                      }`}
-                                    >
-                                      {task.taskTitle}
-                                    </p>
-
-                                    <div className="mt-1 text-[11px] text-[var(--text-muted)]">
-                                      {rel.href ? (
-                                        <Link
-                                          href={rel.href}
-                                          className="hover:text-[var(--accent)] hover:underline"
-                                        >
-                                          {rel.label}
-                                        </Link>
-                                      ) : (
-                                        <span>{rel.label}</span>
-                                      )}
-                                    </div>
-
-                                    <div className="mt-2.5 flex items-center justify-between gap-2">
-                                      <StatusDot status={task.priority} />
-                                      <span className="inline-flex items-center gap-1 text-[11px] tabular-nums text-[var(--text-secondary)]">
-                                        <Clock className="h-3 w-3" />
-                                        {formatDateTime(task.dueAt, timeZone)}
-                                      </span>
-                                    </div>
-
-                                    <div className="mt-2 flex items-center justify-between border-t border-[var(--border)] pt-2">
-                                      <span className="truncate text-[11px] text-[var(--text-muted)]">
-                                        {employeeNames.get(
-                                          task.assignedEmployeeId
-                                        ) ?? 'Assigned'}
-                                      </span>
-                                      {(canEdit || canDelete) && (
-                                        <RowActionsMenu
-                                          ariaLabel={`Actions for ${task.taskTitle}`}
-                                          items={[
-                                            ...(canEdit
-                                              ? [
-                                                  {
-                                                    id: 'edit',
-                                                    label: 'Edit',
-                                                    icon: (
-                                                      <Edit3 className="h-3.5 w-3.5" />
-                                                    ),
-                                                  },
-                                                ]
-                                              : []),
-                                            ...(canDelete
-                                              ? [
-                                                  {
-                                                    id: 'archive',
-                                                    label: 'Archive',
-                                                    icon: (
-                                                      <Archive className="h-3.5 w-3.5" />
-                                                    ),
-                                                    danger: true,
-                                                  },
-                                                ]
-                                              : []),
-                                          ]}
-                                          onSelect={(action) => {
-                                            if (action.id === 'edit') {
-                                              setEditingItem(item);
-                                              setIsFormOpen(true);
-                                            } else if (
-                                              action.id === 'archive'
-                                            ) {
-                                              setArchiveTarget(task);
-                                            }
-                                          }}
-                                        />
-                                      )}
-                                    </div>
-                                  </div>
+                          {/* Row 3: assignee initials | due date + menu */}
+                          <div className="flex items-center justify-between gap-2 pl-6">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--accent-subtle)] text-[9px] font-semibold text-[var(--accent)]">
+                                {getInitials(assigneeName)}
+                              </span>
+                              <span className="truncate text-[11px] text-[var(--text-secondary)]">
+                                {firstName}
+                              </span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <span
+                                className={`inline-flex items-center gap-1 text-[11px] tabular-nums ${
+                                  isOverdue
+                                    ? 'font-semibold text-rose-600'
+                                    : 'text-[var(--text-muted)]'
+                                }`}
+                              >
+                                <Clock className="h-3 w-3" />
+                                {formatDateTime(task.dueAt, timeZone)}
+                              </span>
+                              {(canEdit || canDelete) && (
+                                <div className="-mr-1.5">
+                                  <RowActionsMenu
+                                    ariaLabel={`Actions for ${task.taskTitle}`}
+                                    items={[
+                                      ...(canEdit
+                                        ? [
+                                            {
+                                              id: 'edit',
+                                              label: 'Edit',
+                                              icon: (
+                                                <Edit3 className="h-3.5 w-3.5" />
+                                              ),
+                                            },
+                                          ]
+                                        : []),
+                                      ...(canDelete
+                                        ? [
+                                            {
+                                              id: 'archive',
+                                              label: 'Archive',
+                                              icon: (
+                                                <Archive className="h-3.5 w-3.5" />
+                                              ),
+                                              danger: true,
+                                            },
+                                          ]
+                                        : []),
+                                    ]}
+                                    onSelect={(action) => {
+                                      if (action.id === 'edit') {
+                                        setEditingItem(item);
+                                        setIsFormOpen(true);
+                                      } else if (action.id === 'archive') {
+                                        setArchiveTarget(task);
+                                      }
+                                    }}
+                                  />
                                 </div>
-                              </div>
-                            );
-                          })
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    }}
+                  />
+                );
+              })()
             )}
           </>
         )}
