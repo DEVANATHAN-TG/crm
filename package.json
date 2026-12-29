@@ -11,10 +11,11 @@
     "db:indexes": "tsx scripts/sync-indexes.ts",
     "db:seed": "tsx scripts/seed-year.ts",
     "db:wipe": "tsx scripts/wipe-data.ts",
+    "test:contrast": "tsx scripts/check-contrast.ts",
     "test:date": "tsx scripts/test-date-range.ts",
     "test:datefilter": "tsx scripts/test-date-filter.ts",
     "test:scope": "tsx scripts/test-scope-access.ts",
-    "test:tasks": "tsx scripts/test-task-buckets.ts"
+    "test:tasks": "tsx scripts/test-task-buckets.ts && tsx scripts/test-task-segments.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

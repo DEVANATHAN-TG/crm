@@ -1,13 +1,9 @@
 import { apiClient, PaginationMeta } from '@/lib/api/client';
 import { TaskItem } from '@/types/crm';
 
-export type TaskSegment =
-  | 'today'
-  | 'upcoming'
-  | 'overdue'
-  | 'completed'
-  | 'my'
-  | 'assignedToMe';
+import { TaskSegmentKey } from '@/lib/taskSegments';
+
+export type TaskSegment = TaskSegmentKey;
 
 export type BackendTaskStatus =
   | 'Pending'
@@ -39,6 +35,7 @@ export interface BackendTaskDto {
   relatedEntity?: ResolvedRelatedEntityDto | null;
   assignedEmployeeId: string;
   createdBy: string;
+  createdByUser?: { id: string; fullName: string } | null;
   dueAt: string;
   remindAt?: string | null;
   priority: 'Low' | 'Normal' | 'High' | 'Urgent';
@@ -54,6 +51,25 @@ export interface TaskWithMeta {
   task: TaskItem;
   version: number;
   relatedEntity?: ResolvedRelatedEntityDto | null;
+  createdByUser?: { id: string; fullName: string } | null;
+}
+
+export interface CalendarTaskItemDto {
+  id: string;
+  title: string;
+  dueAt: string;
+  priority: TaskItem['priority'];
+  status: BackendTaskStatus;
+  taskType: TaskItem['taskType'];
+  assignee: { id: string; fullName: string } | null;
+  relatedLabel: string | null;
+  isOverdue: boolean;
+  version: number;
+}
+
+export interface TasksCalendarResponse {
+  timeZone: string;
+  days: Record<string, { total: number; items: CalendarTaskItemDto[] }>;
 }
 
 export interface ListTasksParams {
@@ -135,6 +151,7 @@ export function mapTaskDto(dto: BackendTaskDto): TaskWithMeta {
     },
     version: dto.version ?? 0,
     relatedEntity: dto.relatedEntity ?? null,
+    createdByUser: dto.createdByUser ?? null,
   };
 }
 
@@ -180,6 +197,53 @@ export const tasksApi = {
         totalPages: 1,
       },
     };
+  },
+
+  getSegmentCounts: (
+    params: {
+      priority?: TaskItem['priority'];
+      taskType?: TaskItem['taskType'];
+      assignedEmployeeId?: string;
+    } = {},
+    signal?: AbortSignal
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.priority) qs.set('priority', params.priority);
+    if (params.taskType) qs.set('taskType', params.taskType);
+    if (params.assignedEmployeeId) {
+      qs.set('assignedEmployeeId', params.assignedEmployeeId);
+    }
+    const query = qs.toString();
+    return apiClient.get<Record<TaskSegmentKey, number>>(
+      `/api/tasks/segment-counts${query ? `?${query}` : ''}`,
+      { signal }
+    );
+  },
+
+  getCalendar: (
+    params: {
+      from: string;
+      to: string;
+      status?: TaskItem['status'] | BackendTaskStatus;
+      priority?: TaskItem['priority'];
+      taskType?: TaskItem['taskType'];
+      assignedEmployeeId?: string;
+    },
+    signal?: AbortSignal
+  ) => {
+    const qs = new URLSearchParams();
+    qs.set('from', params.from);
+    qs.set('to', params.to);
+    if (params.status) qs.set('status', toBackendTaskStatus(params.status));
+    if (params.priority) qs.set('priority', params.priority);
+    if (params.taskType) qs.set('taskType', params.taskType);
+    if (params.assignedEmployeeId) {
+      qs.set('assignedEmployeeId', params.assignedEmployeeId);
+    }
+    return apiClient.get<TasksCalendarResponse>(
+      `/api/tasks/calendar?${qs.toString()}`,
+      { signal }
+    );
   },
 
   getTask: (id: string) => apiClient.get<BackendTaskDto>(`/api/tasks/${id}`),

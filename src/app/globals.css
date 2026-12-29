@@ -295,3 +295,103 @@ body {
 *::-webkit-scrollbar-thumb:hover {
   background-color: var(--text-muted);
 }
+
+/* Scoped theme-aware contrast classes for /tasks (driven by app theme, never OS media query) */
+.tasks-tab-inactive {
+  color: #1f2937;
+  font-weight: 500;
+}
+.tasks-tab-inactive:hover {
+  color: #0f172a;
+}
+.tasks-tab-active {
+  color: #15803d;
+  font-weight: 600;
+  border-bottom: 2px solid var(--accent);
+}
+.tasks-badge-inactive {
+  background-color: #e5e7eb;
+  color: #111827;
+}
+.tasks-badge-active {
+  background-color: #dcfce7;
+  color: #166534;
+}
+.tasks-badge-overdue {
+  background-color: #fee2e2;
+  color: #991b1b;
+}
+.tasks-cal-weekday {
+  color: #1f2937;
+  font-weight: 600;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.tasks-cal-day {
+  color: #111827;
+}
+.tasks-cal-day-muted {
+  color: #6b7280;
+}
+.tasks-cal-title {
+  color: #111827;
+}
+.tasks-card-meta {
+  color: #475569;
+}
+.tasks-card-overdue {
+  color: #991b1b;
+}
+
+.dark .tasks-tab-inactive,
+[data-theme="dark"] .tasks-tab-inactive {
+  color: #e5e7eb;
+}
+.dark .tasks-tab-inactive:hover,
+[data-theme="dark"] .tasks-tab-inactive:hover {
+  color: #ffffff;
+}
+.dark .tasks-tab-active,
+[data-theme="dark"] .tasks-tab-active {
+  color: #4add82;
+}
+.dark .tasks-badge-inactive,
+[data-theme="dark"] .tasks-badge-inactive {
+  background-color: #334155;
+  color: #f1f5f9;
+}
+.dark .tasks-badge-active,
+[data-theme="dark"] .tasks-badge-active {
+  background-color: #064e3b;
+  color: #a7f3d0;
+}
+.dark .tasks-badge-overdue,
+[data-theme="dark"] .tasks-badge-overdue {
+  background-color: #7f1d1d;
+  color: #fecaca;
+}
+.dark .tasks-cal-weekday,
+[data-theme="dark"] .tasks-cal-weekday {
+  color: #e5e7eb;
+}
+.dark .tasks-cal-day,
+[data-theme="dark"] .tasks-cal-day {
+  color: #f1f5f9;
+}
+.dark .tasks-cal-day-muted,
+[data-theme="dark"] .tasks-cal-day-muted {
+  color: #94a3b8;
+}
+.dark .tasks-cal-title,
+[data-theme="dark"] .tasks-cal-title {
+  color: #f1f5f9;
+}
+.dark .tasks-card-meta,
+[data-theme="dark"] .tasks-card-meta {
+  color: #cbd5e1;
+}
+.dark .tasks-card-overdue,
+[data-theme="dark"] .tasks-card-overdue {
+  color: #fecaca;
+}

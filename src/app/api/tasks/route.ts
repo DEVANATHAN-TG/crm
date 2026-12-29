@@ -22,6 +22,7 @@ import {
 } from "@/server/validators/task";
 
 const VALID_SEGMENTS: readonly TaskSegment[] = [
+  "all",
   "today",
   "upcoming",
   "overdue",

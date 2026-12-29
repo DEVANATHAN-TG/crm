@@ -26,6 +26,12 @@ import { createNotification } from "@/server/services/notification.service";
 import { writeAuditLog } from "@/server/utils/audit";
 import { parseDateRange } from "@/server/utils/dateRange";
 import {
+  getStartOfTomorrowInTimeZone,
+  isStatusAllowedForSegment,
+  TaskSegmentKey,
+  VALID_TASK_SEGMENT_KEYS,
+} from "@/lib/taskSegments";
+import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
@@ -33,7 +39,6 @@ import {
 } from "@/server/utils/errors";
 import { updateWithVersion } from "@/server/utils/optimisticUpdate";
 import { PaginationParams } from "@/server/utils/pagination";
-import { getDayBoundsInTimeZone } from "@/server/utils/time";
 import { CreateTaskInput, UpdateTaskInput } from "@/server/validators/task";
 
 function assertValidObjectId(id: string, label = "ID"): void {
@@ -167,13 +172,57 @@ async function findScopedTask(
   );
 }
 
-export type TaskSegment =
-  | "today"
-  | "upcoming"
-  | "overdue"
-  | "completed"
-  | "my"
-  | "assignedToMe";
+export type TaskSegment = TaskSegmentKey;
+
+/**
+ * Single source of truth for building a task segment Mongo filter.
+ * Used by both GET /api/tasks and GET /api/tasks/segment-counts.
+ */
+export function buildTaskSegmentFilter(
+  callerEmployeeId: string,
+  segment: TaskSegmentKey,
+  timeZone: string,
+  now = new Date()
+): Record<string, unknown> {
+  const callerObjId = Types.ObjectId.isValid(callerEmployeeId)
+    ? new Types.ObjectId(callerEmployeeId)
+    : callerEmployeeId;
+  const startOfTomorrow = getStartOfTomorrowInTimeZone(timeZone, now);
+
+  switch (segment) {
+    case "today":
+      return {
+        dueAt: { $gte: now, $lt: startOfTomorrow },
+        status: { $in: ["Pending", "InProgress"] },
+      };
+    case "upcoming":
+      return {
+        dueAt: { $gte: startOfTomorrow },
+        status: { $in: ["Pending", "InProgress"] },
+      };
+    case "overdue":
+      return {
+        dueAt: { $lt: now },
+        status: { $in: ["Pending", "InProgress"] },
+      };
+    case "completed":
+      return {
+        status: { $in: ["Completed", "Cancelled"] },
+      };
+    case "my":
+      return {
+        assignedEmployeeId: callerObjId,
+      };
+    case "assignedToMe":
+      return {
+        assignedEmployeeId: callerObjId,
+        createdBy: { $ne: callerObjId },
+      };
+    case "all":
+    default:
+      return {};
+  }
+}
 
 export async function listTasks(
   ctx: AuthContext,
@@ -193,6 +242,18 @@ export async function listTasks(
 ) {
   requireAction(ctx, "Tasks", "View");
 
+  const activeSegment: TaskSegmentKey = filters.segment ?? "all";
+  if (
+    filters.status &&
+    !isStatusAllowedForSegment(activeSegment, filters.status)
+  ) {
+    throw new ValidationError(
+      "Status not available for this tab",
+      undefined,
+      "INVALID_FILTER"
+    );
+  }
+
   const [scopeFilter, workspace] = await Promise.all([
     buildScopeFilter(ctx, "Tasks", {
       ownerField: "createdBy",
@@ -201,31 +262,20 @@ export async function listTasks(
     Workspace.findById(ctx.workspaceId).select("timeZone").lean(),
   ]);
 
-  const query: Record<string, unknown> = {
-    ...scopeFilter,
-    isArchived: filters.isArchived ?? false,
-  };
-
   const now = new Date();
   const timeZone = workspace?.timeZone ?? "UTC";
-  const { endOfDay } = getDayBoundsInTimeZone(timeZone, now);
+  const segmentFilter = buildTaskSegmentFilter(
+    ctx.employeeId,
+    activeSegment,
+    timeZone,
+    now
+  );
 
-  if (filters.segment === "today") {
-    query.dueAt = { $gte: now, $lte: endOfDay };
-    query.status = { $in: ["Pending", "InProgress"] };
-  } else if (filters.segment === "upcoming") {
-    query.dueAt = { $gt: endOfDay };
-    query.status = { $in: ["Pending", "InProgress"] };
-  } else if (filters.segment === "overdue") {
-    query.dueAt = { $lt: now };
-    query.status = { $in: ["Pending", "InProgress"] };
-  } else if (filters.segment === "completed") {
-    query.status = { $in: ["Completed", "Cancelled"] };
-  } else if (filters.segment === "my") {
-    query.createdBy = ctx.employeeId;
-  } else if (filters.segment === "assignedToMe") {
-    query.assignedEmployeeId = ctx.employeeId;
-  }
+  const query: Record<string, unknown> = {
+    ...scopeFilter,
+    ...segmentFilter,
+    isArchived: filters.isArchived ?? false,
+  };
 
   if (filters.dateFrom || filters.dateTo) {
     const dueRange: Record<string, Date> = {};
@@ -318,9 +368,235 @@ export async function listTasks(
   ]);
 
   const labelMap = await resolveRelatedEntities(ctx.workspaceId, tasks);
-  const items = tasks.map((t) => attachRelatedEntity(t, labelMap));
+  const creatorIds = Array.from(
+    new Set(tasks.map((t) => t.createdBy?.toString()).filter(Boolean))
+  ).map((id) => new Types.ObjectId(id));
+  const creators =
+    creatorIds.length > 0
+      ? await Employee.find({ _id: { $in: creatorIds }, workspaceId: ctx.workspaceId })
+          .select("_id fullName")
+          .lean()
+      : [];
+  const creatorMap = new Map(creators.map((c) => [c._id.toString(), c.fullName]));
+
+  const items = tasks.map((t) => {
+    const cid = t.createdBy?.toString() ?? null;
+    const cname = cid ? creatorMap.get(cid) ?? null : null;
+    return {
+      ...attachRelatedEntity(t, labelMap),
+      createdByUser: cid && cname ? { id: cid, fullName: cname } : null,
+    };
+  });
 
   return { items, total };
+}
+
+export async function getTaskSegmentCounts(
+  ctx: AuthContext,
+  filters: {
+    priority?: TaskPriority;
+    taskType?: TaskType;
+    assignedEmployeeId?: string;
+  } = {}
+): Promise<Record<TaskSegmentKey, number>> {
+  requireAction(ctx, "Tasks", "View");
+
+  const [scopeFilter, workspace] = await Promise.all([
+    buildScopeFilter(ctx, "Tasks", {
+      ownerField: "createdBy",
+      assignedField: "assignedEmployeeId",
+    }),
+    Workspace.findById(ctx.workspaceId).select("timeZone").lean(),
+  ]);
+
+  const base: Record<string, unknown> = {
+    ...scopeFilter,
+    isArchived: false,
+  };
+  if (filters.priority) base.priority = filters.priority;
+  if (filters.taskType) base.taskType = filters.taskType;
+  if (filters.assignedEmployeeId) {
+    await assertAllowedEmployeeFilter(ctx, "Tasks", filters.assignedEmployeeId);
+    base.assignedEmployeeId = new Types.ObjectId(filters.assignedEmployeeId);
+  }
+
+  const now = new Date();
+  const timeZone = workspace?.timeZone ?? "UTC";
+
+  const entries = await Promise.all(
+    VALID_TASK_SEGMENT_KEYS.map(async (key) => {
+      const segFilter = buildTaskSegmentFilter(
+        ctx.employeeId,
+        key,
+        timeZone,
+        now
+      );
+      const count = await Task.countDocuments({
+        $and: [base, segFilter],
+      });
+      return [key, count] as const;
+    })
+  );
+
+  return Object.fromEntries(entries) as Record<TaskSegmentKey, number>;
+}
+
+export interface CalendarTaskItem {
+  id: string;
+  title: string;
+  dueAt: string;
+  priority: TaskPriority;
+  status: TaskStatus;
+  taskType: TaskType;
+  assignee: { id: string; fullName: string } | null;
+  relatedLabel: string | null;
+  isOverdue: boolean;
+  version: number;
+}
+
+export async function getTasksCalendar(
+  ctx: AuthContext,
+  params: {
+    from: string;
+    to: string;
+    status?: TaskStatus;
+    priority?: TaskPriority;
+    taskType?: TaskType;
+    assignedEmployeeId?: string;
+  }
+): Promise<{
+  timeZone: string;
+  days: Record<string, { total: number; items: CalendarTaskItem[] }>;
+}> {
+  requireAction(ctx, "Tasks", "View");
+
+  const [scopeFilter, workspace] = await Promise.all([
+    buildScopeFilter(ctx, "Tasks", {
+      ownerField: "createdBy",
+      assignedField: "assignedEmployeeId",
+    }),
+    Workspace.findById(ctx.workspaceId).select("timeZone").lean(),
+  ]);
+
+  const timeZone = workspace?.timeZone ?? "UTC";
+  const now = new Date();
+
+  const { from, toExclusive } = parseDateRange(
+    { dateFrom: params.from, dateTo: params.to },
+    timeZone,
+    now
+  );
+
+  const daySpan = Math.round(
+    (toExclusive.getTime() - from.getTime()) / (24 * 60 * 60 * 1000)
+  );
+  if (daySpan > 42 || daySpan < 1) {
+    throw new ValidationError(
+      "Calendar range must be between 1 and 42 days",
+      undefined,
+      "INVALID_FILTER"
+    );
+  }
+
+  const query: Record<string, unknown> = {
+    ...scopeFilter,
+    isArchived: false,
+    dueAt: { $gte: from, $lt: toExclusive },
+  };
+  if (params.status) query.status = params.status;
+  if (params.priority) query.priority = params.priority;
+  if (params.taskType) query.taskType = params.taskType;
+  if (params.assignedEmployeeId) {
+    await assertAllowedEmployeeFilter(ctx, "Tasks", params.assignedEmployeeId);
+    query.assignedEmployeeId = new Types.ObjectId(params.assignedEmployeeId);
+  }
+
+  const grouped = await Task.aggregate<{
+    _id: string;
+    total: number;
+    items: ITaskDocument[];
+  }>([
+    { $match: query },
+    { $sort: { dueAt: 1, createdAt: -1 } },
+    {
+      $group: {
+        _id: {
+          $dateToString: {
+            format: "%Y-%m-%d",
+            date: "$dueAt",
+            timezone: timeZone,
+          },
+        },
+        total: { $sum: 1 },
+        items: { $push: "$$ROOT" },
+      },
+    },
+    {
+      $project: {
+        total: 1,
+        items: { $slice: ["$items", 25] },
+      },
+    },
+  ]);
+
+  const flatTasks = grouped.flatMap((g) => g.items);
+  const labelMap = await resolveRelatedEntities(
+    ctx.workspaceId,
+    flatTasks as unknown as ITaskDocument[]
+  );
+
+  const assigneeIds = Array.from(
+    new Set(
+      flatTasks
+        .map((t) => t.assignedEmployeeId?.toString())
+        .filter((id): id is string => Boolean(id))
+    )
+  ).map((id) => new Types.ObjectId(id));
+
+  const assignees =
+    assigneeIds.length > 0
+      ? await Employee.find({
+          _id: { $in: assigneeIds },
+          workspaceId: ctx.workspaceId,
+        })
+          .select("_id fullName")
+          .lean()
+      : [];
+  const assigneeMap = new Map(
+    assignees.map((e) => [e._id.toString(), e.fullName])
+  );
+
+  const days: Record<string, { total: number; items: CalendarTaskItem[] }> = {};
+  for (const g of grouped) {
+    days[g._id] = {
+      total: g.total,
+      items: g.items.map((t) => {
+        const aid = t.assignedEmployeeId?.toString() ?? null;
+        const aname = aid ? assigneeMap.get(aid) ?? null : null;
+        const relKey =
+          t.relatedEntityType && t.relatedEntityId
+            ? `${t.relatedEntityType}:${t.relatedEntityId.toString()}`
+            : null;
+        const rel = relKey ? labelMap.get(relKey) : undefined;
+        const isOpen = t.status === "Pending" || t.status === "InProgress";
+        const dueDate = t.dueAt ? new Date(t.dueAt) : now;
+        return {
+          id: t._id.toString(),
+          title: t.taskTitle,
+          dueAt: dueDate.toISOString(),
+          priority: t.priority,
+          status: t.status,
+          taskType: t.taskType,
+          assignee: aid && aname ? { id: aid, fullName: aname } : null,
+          relatedLabel: rel ? `${rel.type}: ${rel.label}` : null,
+          isOverdue: isOpen && dueDate.getTime() < now.getTime(),
+          version: t.version ?? 0,
+        };
+      }),
+    };
+  }
+
+  return { timeZone, days };
 }
 
 export async function createTask(

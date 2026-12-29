@@ -33,6 +33,7 @@ interface TaskFormModalProps {
   onClose: () => void;
   initialTask?: TaskItem | null;
   initialRelatedEntity?: ResolvedRelatedEntityDto | null;
+  initialDueAt?: string | null;
   expectedVersion?: number;
   onSaved?: () => void;
 }
@@ -52,6 +53,7 @@ export function TaskFormModal({
   onClose,
   initialTask,
   initialRelatedEntity,
+  initialDueAt,
   expectedVersion = 0,
   onSaved,
 }: TaskFormModalProps) {
@@ -79,6 +81,8 @@ export function TaskFormModal({
   const [dueLocal, setDueLocal] = useState(
     initialTask?.dueAt
       ? isoToDateTimeLocalInTimeZone(initialTask.dueAt, timeZone)
+      : initialDueAt
+      ? isoToDateTimeLocalInTimeZone(initialDueAt, timeZone)
       : getDefaultDueLocal(timeZone)
   );
   const [remindLocal, setRemindLocal] = useState(
