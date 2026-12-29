@@ -9,6 +9,8 @@ export interface BackendContactDto {
   email?: string;
   phone?: string;
   companyId?: string | null;
+  companyName?: string | null;
+  companyIsArchived?: boolean;
   assignedEmployeeId?: string | null;
   sourceLeadId?: string | null;
   isPrimary: boolean;
@@ -58,6 +60,8 @@ export function mapContactDto(dto: BackendContactDto): ContactWithVersion {
       email: dto.email ?? '',
       phone: dto.phone ?? '',
       companyId: dto.companyId ? String(dto.companyId) : '',
+      companyName: dto.companyName ?? undefined,
+      companyIsArchived: Boolean(dto.companyIsArchived),
       assignedEmployeeId: dto.assignedEmployeeId
         ? String(dto.assignedEmployeeId)
         : undefined,

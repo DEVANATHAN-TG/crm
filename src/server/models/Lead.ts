@@ -20,6 +20,8 @@ export interface ILead {
   leadStatus: LeadStatus;
   createdBy: Types.ObjectId;
   assignedEmployeeId?: Types.ObjectId | null;
+  assignedBy?: Types.ObjectId | null;
+  assignedAt?: Date | null;
   additionalNotes?: string;
   convertedAt?: Date | null;
   convertedCompanyId?: Types.ObjectId | null;
@@ -88,6 +90,15 @@ const LeadSchema = new Schema<ILeadDocument>(
       ref: "Employee",
       default: null,
       index: true,
+    },
+    assignedBy: {
+      type: Schema.Types.ObjectId,
+      ref: "Employee",
+      default: null,
+    },
+    assignedAt: {
+      type: Date,
+      default: null,
     },
     additionalNotes: {
       type: String,

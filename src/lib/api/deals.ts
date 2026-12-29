@@ -80,6 +80,7 @@ export interface ListDealsParams {
   companyId?: string;
   search?: string;
   isArchived?: boolean;
+  expectedClosingDate?: string;
   dateFrom?: string;
   dateTo?: string;
 }
@@ -183,6 +184,9 @@ export const dealsApi = {
     if (params.isArchived !== undefined) {
       qs.set('isArchived', String(params.isArchived));
     }
+    if (params.expectedClosingDate) {
+      qs.set('expectedClosingDate', params.expectedClosingDate);
+    }
     if (params.dateFrom) qs.set('dateFrom', params.dateFrom);
     if (params.dateTo) qs.set('dateTo', params.dateTo);
 
@@ -202,10 +206,25 @@ export const dealsApi = {
     };
   },
 
-  getBoard: (pipelineId?: string, perStage = 12) => {
+  getBoard: (
+    pipelineId?: string,
+    perStage = 12,
+    filters: {
+      expectedClosingDate?: string;
+      closureStatus?: 'Open' | 'Won' | 'Lost';
+      assignedEmployeeId?: string;
+    } = {}
+  ) => {
     const qs = new URLSearchParams();
     if (pipelineId) qs.set('pipelineId', pipelineId);
     qs.set('perStage', String(perStage));
+    if (filters.expectedClosingDate) {
+      qs.set('expectedClosingDate', filters.expectedClosingDate);
+    }
+    if (filters.closureStatus) qs.set('closureStatus', filters.closureStatus);
+    if (filters.assignedEmployeeId) {
+      qs.set('assignedEmployeeId', filters.assignedEmployeeId);
+    }
     return apiClient.get<DealBoardResponse>(`/api/deals/board?${qs.toString()}`);
   },
 

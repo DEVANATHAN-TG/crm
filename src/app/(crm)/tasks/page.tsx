@@ -26,13 +26,9 @@ import {
 } from 'lucide-react';
 import { TaskItem } from '@/types/crm';
 import { useAppSelector } from '@/store/hooks';
-import {
-  hasAction,
-  selectCurrentPermissions,
-  selectCurrentUser,
-} from '@/store/rbac';
+import { hasAction, selectCurrentPermissions } from '@/store/rbac';
 import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
-import { EmployeeOptionApiDto, employeesApi } from '@/lib/api/employees';
+import { useScopedEmployeeFilterOptions } from '@/hooks/useScopedEmployeeFilterOptions';
 import { ApiError } from '@/lib/api/client';
 import {
   mapTaskDto,
@@ -86,7 +82,6 @@ const BOARD_COLUMNS: Array<{
   key: BoardKey;
   title: string;
   dotColor: KanbanDotColor;
-  defaultCollapsed?: boolean;
   emptyText: string;
 }> = [
   {
@@ -111,7 +106,6 @@ const BOARD_COLUMNS: Array<{
     key: 'completed',
     title: 'Completed & Closed',
     dotColor: 'gray',
-    defaultCollapsed: true,
     emptyText: 'No tasks',
   },
 ];
@@ -172,14 +166,13 @@ function getDatePresetRange(
 function TasksPageContent() {
   const { toast } = useToast();
   const workspace = useAppSelector((s) => s.workspace.workspace);
-  const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
   const { employees } = useEmployeeOptions();
-  const [filterEmployeeOptions, setFilterEmployeeOptions] = useState<
-    EmployeeOptionApiDto[]
-  >([]);
-
   const canView = hasAction(permissions, 'Tasks', 'View');
+  const {
+    options: filterEmployeeOptions,
+    shouldShowFilter: showEmployeeFilter,
+  } = useScopedEmployeeFilterOptions('Tasks', canView);
   const canCreate = hasAction(permissions, 'Tasks', 'Create');
   const canEdit = hasAction(permissions, 'Tasks', 'Edit');
   const canDelete = hasAction(permissions, 'Tasks', 'Delete');
@@ -237,23 +230,6 @@ function TasksPageContent() {
   const [isConflict, setIsConflict] = useState(false);
 
   const isAuthenticated = useAppSelector((s) => s.auth.isAuthenticated);
-
-  // Load scoped employee options for the Assignee filter dropdown
-  useEffect(() => {
-    if (!isAuthenticated || !canView) return;
-    let active = true;
-    employeesApi
-      .listOptions({ module: 'Tasks', limit: 100 })
-      .then((items) => {
-        if (active) setFilterEmployeeOptions(items);
-      })
-      .catch(() => {
-        if (active) setFilterEmployeeOptions([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isAuthenticated, canView]);
 
   const dateRangeInvalid = Boolean(
     draftDateFrom && draftDateTo && draftDateTo < draftDateFrom
@@ -954,9 +930,7 @@ function TasksPageContent() {
             <form onSubmit={applyDraftFilters} className="space-y-3">
               <div
                 className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
-                  filterEmployeeOptions.length > 1
-                    ? 'lg:grid-cols-5'
-                    : 'lg:grid-cols-4'
+                  showEmployeeFilter ? 'lg:grid-cols-5' : 'lg:grid-cols-4'
                 }`}
               >
                 <div className="space-y-1">
@@ -1042,13 +1016,13 @@ function TasksPageContent() {
                   </select>
                 </div>
 
-                {filterEmployeeOptions.length > 1 && (
+                {showEmployeeFilter && (
                   <div className="space-y-1">
                     <label
                       htmlFor="tasks-owner-filter"
                       className="block text-xs font-medium text-[var(--text-secondary)]"
                     >
-                      Assignee
+                      Employee
                     </label>
                     <select
                       id="tasks-owner-filter"
@@ -1057,10 +1031,10 @@ function TasksPageContent() {
                       onChange={(e) => setDraftOwner(e.target.value)}
                       className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
                     >
-                      <option value="">All Assignees</option>
+                      <option value="">All</option>
                       {filterEmployeeOptions.map((emp) => (
                         <option key={emp.id} value={emp.id}>
-                          {emp.id === currentUser.id ? 'Me' : emp.fullName}
+                          {emp.isMe ? 'Me' : emp.fullName}
                         </option>
                       ))}
                     </select>
@@ -1273,7 +1247,6 @@ function TasksPageContent() {
                       label: col.title,
                       dotColor: col.dotColor,
                       count: bucket.total,
-                      defaultCollapsed: col.defaultCollapsed,
                       emptyText: col.emptyText,
                       items: bucket.items.map((item) => ({
                         ...item,

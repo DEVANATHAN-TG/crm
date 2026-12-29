@@ -25,9 +25,9 @@ import {
 } from '@/store/rbac';
 import { Lead, LeadStatus } from '@/types/crm';
 import { leadsApi, mapLeadDto } from '@/lib/api/leads';
-import { EmployeeOptionApiDto, employeesApi } from '@/lib/api/employees';
 import { ApiError } from '@/lib/api/client';
 import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
+import { useScopedEmployeeFilterOptions } from '@/hooks/useScopedEmployeeFilterOptions';
 import { formatRelativeTime } from '@/lib/formatters';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Pagination } from '@/components/shared/Pagination';
@@ -75,9 +75,10 @@ function LeadsListContent() {
   const currentUser = useAppSelector(selectCurrentUser);
   const permissions = useAppSelector(selectCurrentPermissions);
   const { employees: employeeOptions } = useEmployeeOptions();
-  const [filterEmployeeOptions, setFilterEmployeeOptions] = useState<
-    EmployeeOptionApiDto[]
-  >([]);
+  const {
+    options: filterEmployeeOptions,
+    shouldShowFilter: showEmployeeFilter,
+  } = useScopedEmployeeFilterOptions('Leads', hasAction(permissions, 'Leads', 'View'));
 
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
@@ -127,22 +128,6 @@ function LeadsListContent() {
     }, 300);
     return () => clearTimeout(timer);
   }, [searchQuery]);
-
-  useEffect(() => {
-    if (!canViewLeads) return;
-    let active = true;
-    employeesApi
-      .listOptions({ module: 'Leads', limit: 100 })
-      .then((items) => {
-        if (active) setFilterEmployeeOptions(items);
-      })
-      .catch(() => {
-        if (active) setFilterEmployeeOptions([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [canViewLeads]);
 
   const reload = useCallback(() => {
     setIsLoading(true);
@@ -412,9 +397,48 @@ function LeadsListContent() {
     },
     {
       key: 'owner',
-      header: 'Assigned To',
+      header: savedView === 'my' ? 'Assigned By' : 'Assigned To',
       hideOnMobile: true,
       render: (lead) => {
+        if (savedView === 'my') {
+          const assigner = lead.assignedBy;
+          if (!assigner) {
+            const label =
+              lead.leadSource === 'Website' ? 'Web intake' : '-';
+            return (
+              <div className="flex flex-col">
+                <span className="text-xs text-[var(--text-muted)]">
+                  {label}
+                </span>
+                {lead.assignedAt && (
+                  <span className="text-[11px] tabular-nums text-[var(--text-muted)]">
+                    {formatRelativeTime(lead.assignedAt, workspace.timeZone, now)}
+                  </span>
+                )}
+              </div>
+            );
+          }
+          const displayName =
+            assigner.id === currentUser.id ? 'You' : assigner.fullName;
+          return (
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent-tint)] text-[10px] font-semibold text-[var(--accent)]">
+                {getInitials(assigner.fullName)}
+              </span>
+              <div className="flex flex-col">
+                <span className="text-[13px] text-[var(--text-secondary)]">
+                  {displayName}
+                </span>
+                {lead.assignedAt && (
+                  <span className="text-[11px] tabular-nums text-[var(--text-muted)]">
+                    {formatRelativeTime(lead.assignedAt, workspace.timeZone, now)}
+                  </span>
+                )}
+              </div>
+            </div>
+          );
+        }
+
         const owner = lead.assignedEmployeeId
           ? employeeMap.get(lead.assignedEmployeeId)
           : undefined;
@@ -614,9 +638,7 @@ function LeadsListContent() {
             <form onSubmit={applyDraftFilters} className="space-y-3">
               <div
                 className={`grid grid-cols-1 gap-3 ${
-                  filterEmployeeOptions.length > 1
-                    ? 'sm:grid-cols-3'
-                    : 'sm:grid-cols-2'
+                  showEmployeeFilter ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
                 }`}
               >
                 <div className="space-y-1">
@@ -665,13 +687,13 @@ function LeadsListContent() {
                   </select>
                 </div>
 
-                {filterEmployeeOptions.length > 1 && (
+                {showEmployeeFilter && (
                   <div className="space-y-1">
                     <label
                       htmlFor="leads-filter-owner"
                       className="block text-xs font-medium text-[var(--text-secondary)]"
                     >
-                      Assigned To
+                      Employee
                     </label>
                     <select
                       id="leads-filter-owner"
@@ -680,10 +702,10 @@ function LeadsListContent() {
                       onChange={(e) => setDraftOwner(e.target.value)}
                       className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
                     >
-                      <option value="all">All Employees</option>
+                      <option value="all">All</option>
                       {filterEmployeeOptions.map((emp) => (
                         <option key={emp.id} value={emp.id}>
-                          {emp.id === currentUser.id ? 'Me' : emp.fullName}
+                          {emp.isMe ? 'Me' : emp.fullName}
                         </option>
                       ))}
                     </select>

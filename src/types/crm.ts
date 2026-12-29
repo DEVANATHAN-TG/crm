@@ -155,6 +155,8 @@ export interface Lead {
   leadSource: string;
   leadStatus: LeadStatus;
   assignedEmployeeId?: string;
+  assignedBy?: { id: string; fullName: string } | null;
+  assignedAt?: string | null;
   additionalNotes?: string;
   createdBy: string; // Immutable
   convertedAt?: string;
@@ -187,6 +189,8 @@ export interface Contact {
   email: string;
   phone: string;
   companyId: string;
+  companyName?: string;
+  companyIsArchived?: boolean;
   designation?: string;
   isPrimary?: boolean;
   assignedEmployeeId?: string;

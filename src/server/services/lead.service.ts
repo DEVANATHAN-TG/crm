@@ -19,6 +19,7 @@ import {
   Workspace,
 } from "@/server/models";
 import {
+  assertAllowedEmployeeFilter,
   buildScopeFilter,
   getScopedRecordOrThrow,
   requireAction,
@@ -51,12 +52,6 @@ import {
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function assertValidObjectId(id: string, label = "ID"): void {
-  if (!Types.ObjectId.isValid(id)) {
-    throw new ValidationError(`Invalid ${label}`);
-  }
 }
 
 async function assertActiveAssignee(
@@ -117,6 +112,40 @@ function parseSort(sortParam?: string): Record<string, 1 | -1> {
   return { [mappedField]: direction };
 }
 
+async function enrichLeadsWithAssigner(
+  workspaceId: string,
+  leads: ILeadDocument[]
+) {
+  if (leads.length === 0) return [];
+  const assignerIds = Array.from(
+    new Set(
+      leads
+        .map((l) => l.assignedBy?.toString())
+        .filter((id): id is string => Boolean(id))
+    )
+  ).map((id) => new Types.ObjectId(id));
+
+  const assigners =
+    assignerIds.length > 0
+      ? await Employee.find({ _id: { $in: assignerIds }, workspaceId })
+          .select("_id fullName")
+          .lean()
+      : [];
+  const assignerMap = new Map(
+    assigners.map((e) => [e._id.toString(), e.fullName])
+  );
+
+  return leads.map((l) => {
+    const rawId = l.assignedBy?.toString() ?? null;
+    const fullName = rawId ? assignerMap.get(rawId) ?? null : null;
+    return {
+      ...l.toJSON(),
+      assignedBy: rawId && fullName ? { id: rawId, fullName } : null,
+      assignedAt: l.assignedAt ? l.assignedAt.toISOString() : null,
+    };
+  });
+}
+
 export async function listLeads(
   ctx: AuthContext,
   pagination: PaginationParams,
@@ -128,7 +157,7 @@ export async function listLeads(
     isArchived?: boolean;
     sort?: string;
   }
-): Promise<{ items: ILeadDocument[]; total: number }> {
+) {
   requireAction(ctx, "Leads", "View");
 
   const scopeFilter = await buildScopeFilter(ctx, "Leads", {
@@ -144,7 +173,7 @@ export async function listLeads(
   if (filters.leadStatus) query.leadStatus = filters.leadStatus;
   if (filters.leadSource) query.leadSource = filters.leadSource;
   if (filters.assignedEmployeeId) {
-    assertValidObjectId(filters.assignedEmployeeId, "assignedEmployeeId");
+    await assertAllowedEmployeeFilter(ctx, "Leads", filters.assignedEmployeeId);
     query.assignedEmployeeId = filters.assignedEmployeeId;
   }
 
@@ -159,11 +188,12 @@ export async function listLeads(
 
   const sortObj = parseSort(filters.sort);
 
-  const [items, total] = await Promise.all([
+  const [rawItems, total] = await Promise.all([
     Lead.find(query).sort(sortObj).skip(pagination.skip).limit(pagination.limit),
     Lead.countDocuments(query),
   ]);
 
+  const items = await enrichLeadsWithAssigner(ctx.workspaceId, rawItems);
   return { items, total };
 }
 
@@ -189,6 +219,7 @@ export async function createLead(
 
   await assertUniqueActiveLead(ctx.workspaceId, input.emailAddress, input.phoneNumber);
 
+  const hasAssignee = Boolean(input.assignedEmployeeId);
   const [lead] = await Lead.create([
     {
       workspaceId: ctx.workspaceId,
@@ -201,6 +232,8 @@ export async function createLead(
       leadStatus: input.leadStatus ?? "New",
       createdBy: ctx.employeeId,
       assignedEmployeeId: input.assignedEmployeeId ?? null,
+      assignedBy: hasAssignee ? ctx.employeeId : null,
+      assignedAt: hasAssignee ? new Date() : null,
       additionalNotes: input.additionalNotes,
     },
   ]);
@@ -270,8 +303,9 @@ export async function getLeadById(ctx: AuthContext, leadId: string) {
     }),
   ]);
 
+  const [enrichedLead] = await enrichLeadsWithAssigner(ctx.workspaceId, [lead]);
   return {
-    lead,
+    lead: enrichedLead,
     histories,
     counts: {
       tasks: linkedTasksCount,
@@ -346,6 +380,10 @@ export async function updateLead(
   if (input.leadStatus !== undefined) updateFields.leadStatus = input.leadStatus;
   if (input.assignedEmployeeId !== undefined) {
     updateFields.assignedEmployeeId = input.assignedEmployeeId ?? null;
+    if (assigneeChanged) {
+      updateFields.assignedBy = input.assignedEmployeeId ? ctx.employeeId : null;
+      updateFields.assignedAt = input.assignedEmployeeId ? new Date() : null;
+    }
   }
   if (input.additionalNotes !== undefined) {
     updateFields.additionalNotes = input.additionalNotes ?? undefined;
@@ -787,6 +825,8 @@ export async function ingestPublicLead(
       leadStatus: "New",
       createdBy: intakeId,
       assignedEmployeeId: intakeId,
+      assignedBy: null,
+      assignedAt: new Date(),
       additionalNotes: input.additionalNotes,
     },
   ]);

@@ -40,7 +40,7 @@ import {
 } from '@/lib/api/interactions';
 import { apiClient, ApiError } from '@/lib/api/client';
 import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
-import { formatDateTime, isTaskOverdue } from '@/lib/formatters';
+import { formatDate, formatDateTime, isTaskOverdue } from '@/lib/formatters';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { ActivityTimeline } from '@/components/shared/ActivityTimeline';
 import { InteractionModal } from '@/components/shared/InteractionModal';
@@ -436,9 +436,23 @@ function LeadDetailContent() {
               </div>
               <div className="flex items-center justify-between gap-2">
                 <dt className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
-                  <User className="h-3.5 w-3.5" /> Owner
+                  <User className="h-3.5 w-3.5" /> Employee
                 </dt>
-                <dd className="text-[var(--text-primary)]">{assignedEmployee?.fullName ?? 'Unassigned'}</dd>
+                <dd className="text-right text-[var(--text-primary)]">
+                  <div>{assignedEmployee?.fullName ?? 'Unassigned'}</div>
+                  {lead.assignedEmployeeId && (
+                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                      {lead.assignedBy
+                        ? `Assigned by ${lead.assignedBy.fullName}`
+                        : lead.leadSource === 'Website'
+                        ? 'Assigned by Web intake'
+                        : 'Assigned'}
+                      {lead.assignedAt
+                        ? ` on ${formatDate(lead.assignedAt, workspace.timeZone)}`
+                        : ''}
+                    </div>
+                  )}
+                </dd>
               </div>
             </dl>
             {lead.additionalNotes && (

@@ -123,8 +123,9 @@ export function DashboardFilterPanel({
 
   const handleApply = (e: React.FormEvent) => {
     e.preventDefault();
-    if (dateError) return;
-    onApply(draft);
+    const effectiveTo = draft.dateFrom && !draft.dateTo ? draft.dateFrom : draft.dateTo;
+    if (getDateRangeValidationError(draft.dateFrom, effectiveTo)) return;
+    onApply({ ...draft, dateTo: effectiveTo });
   };
 
   return (
@@ -154,9 +155,17 @@ export function DashboardFilterPanel({
               name="dateFrom"
               type="date"
               value={draft.dateFrom}
-              onChange={(e) =>
-                setDraft((prev) => ({ ...prev, dateFrom: e.target.value }))
-              }
+              onChange={(e) => {
+                const nextFrom = e.target.value;
+                setDraft((prev) => ({
+                  ...prev,
+                  dateFrom: nextFrom,
+                  dateTo:
+                    nextFrom && (!prev.dateTo || prev.dateTo < nextFrom)
+                      ? nextFrom
+                      : prev.dateTo,
+                }));
+              }}
               className={INPUT_CLASS}
             />
           </div>

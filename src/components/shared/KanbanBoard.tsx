@@ -25,21 +25,10 @@ import { CSS } from '@dnd-kit/utilities';
 import {
   ChevronLeft,
   ChevronRight,
-  ChevronsLeftRight,
-  ChevronsRightLeft,
   Loader2,
 } from 'lucide-react';
 
 export type KanbanDotColor = 'indigo' | 'green' | 'red' | 'amber' | 'blue' | 'gray';
-
-const DOT_CLASS_MAP: Record<KanbanDotColor, string> = {
-  indigo: 'bg-indigo-500',
-  green: 'bg-emerald-500',
-  red: 'bg-rose-500',
-  amber: 'bg-amber-500',
-  blue: 'bg-sky-500',
-  gray: 'bg-slate-400',
-};
 
 const DROP_RING_MAP: Record<KanbanDotColor, string> = {
   indigo: 'ring-2 ring-dashed ring-indigo-400 bg-indigo-50/40',
@@ -57,7 +46,6 @@ export interface KanbanColumnDef<T extends { id: string }> {
   count: number;
   totalLabel?: string;
   subtitle?: string;
-  defaultCollapsed?: boolean;
   items: T[];
   emptyText?: string;
   hasMore?: boolean;
@@ -126,19 +114,15 @@ function DraggableKanbanCard({
 
 function KanbanColumnView<T extends { id: string }>({
   column,
-  collapsed,
   canDrag,
   isOverTarget,
   isDraggingActive,
-  onToggleCollapse,
   renderCard,
 }: {
   column: KanbanColumnDef<T>;
-  collapsed: boolean;
   canDrag: boolean;
   isOverTarget: boolean;
   isDraggingActive: boolean;
-  onToggleCollapse: (columnId: string) => void;
   renderCard: KanbanBoardProps<T>['renderCard'];
 }) {
   const { setNodeRef, isOver } = useDroppable({
@@ -152,7 +136,7 @@ function KanbanColumnView<T extends { id: string }>({
   const { hasMore, isLoadingMore, onLoadMore } = column;
 
   useEffect(() => {
-    if (collapsed || !hasMore || isLoadingMore || !onLoadMore) {
+    if (!hasMore || isLoadingMore || !onLoadMore) {
       return;
     }
     const sentinel = sentinelRef.current;
@@ -169,65 +153,16 @@ function KanbanColumnView<T extends { id: string }>({
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [collapsed, hasMore, isLoadingMore, onLoadMore]);
+  }, [hasMore, isLoadingMore, onLoadMore]);
 
   const highlight = (isOver || isOverTarget) && isDraggingActive;
   const remainingCount = Math.max(0, column.count - column.items.length);
-
-  if (collapsed) {
-    return (
-      <section
-        ref={setNodeRef}
-        aria-label={`${column.label} (collapsed)`}
-        className={`flex h-full w-14 flex-none snap-start flex-col items-center rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]/80 py-3 transition-[width,background-color,box-shadow] duration-200 ${
-          highlight ? DROP_RING_MAP[column.dotColor] : ''
-        }`}
-      >
-        <button
-          type="button"
-          aria-expanded={false}
-          aria-label={`Expand ${column.label}`}
-          onClick={() => onToggleCollapse(column.id)}
-          className="flex h-full w-full flex-col items-center justify-between gap-2 cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)]"
-        >
-          <div className="flex flex-col items-center gap-2">
-            <ChevronRight className="h-4 w-4 text-[var(--text-muted)]" />
-            <span
-              className={`h-2.5 w-2.5 rounded-full ${DOT_CLASS_MAP[column.dotColor]}`}
-            />
-            <span className="inline-flex h-5 min-w-[22px] items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] px-1 text-[11px] font-semibold tabular-nums text-[var(--text-secondary)]">
-              {column.count}
-            </span>
-          </div>
-
-          <span
-            className="select-none text-[12px] font-semibold tracking-wide text-[var(--text-primary)] whitespace-nowrap"
-            style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
-          >
-            {column.label}
-          </span>
-
-          {column.totalLabel ? (
-            <span
-              title={column.totalLabel}
-              className="select-none text-[10px] font-semibold tabular-nums text-[var(--text-muted)] whitespace-nowrap"
-              style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
-            >
-              {column.totalLabel}
-            </span>
-          ) : (
-            <span className="h-2" />
-          )}
-        </button>
-      </section>
-    );
-  }
 
   return (
     <section
       ref={setNodeRef}
       aria-label={column.label}
-      className={`flex h-full flex-col rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]/70 transition-[width,background-color,box-shadow] duration-200 snap-start w-[85vw] sm:w-[280px] lg:flex-1 lg:min-w-[280px] lg:max-w-[360px] flex-none ${
+      className={`flex h-full flex-col rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]/70 transition-[background-color,box-shadow] duration-150 snap-start w-[85vw] sm:w-[280px] lg:flex-1 lg:min-w-[280px] lg:max-w-[360px] flex-none ${
         highlight ? DROP_RING_MAP[column.dotColor] : ''
       }`}
     >
@@ -235,9 +170,6 @@ function KanbanColumnView<T extends { id: string }>({
       <div className="shrink-0 border-b border-[var(--border)] bg-[var(--surface)]/80 px-3 py-2.5 rounded-t-xl">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <span
-              className={`h-2.5 w-2.5 shrink-0 rounded-full ${DOT_CLASS_MAP[column.dotColor]}`}
-            />
             <h3 className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
               {column.label}
             </h3>
@@ -246,26 +178,15 @@ function KanbanColumnView<T extends { id: string }>({
             </span>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            {column.subtitle && (
-              <span className="text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
-                {column.subtitle}
-              </span>
-            )}
-            <button
-              type="button"
-              aria-expanded={true}
-              aria-label={`Collapse ${column.label}`}
-              onClick={() => onToggleCollapse(column.id)}
-              className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-            </button>
-          </div>
+          {column.subtitle && (
+            <span className="shrink-0 text-[11px] font-medium tabular-nums text-[var(--text-muted)]">
+              {column.subtitle}
+            </span>
+          )}
         </div>
 
         {column.totalLabel && (
-          <p className="mt-1 pl-[18px] text-[12px] font-semibold tabular-nums text-[var(--text-secondary)]">
+          <p className="mt-1 text-[12px] font-semibold tabular-nums text-[var(--text-secondary)]">
             {column.totalLabel}
           </p>
         )}
@@ -337,13 +258,11 @@ export function KanbanBoard<T extends { id: string }>({
 }: KanbanBoardProps<T>) {
   const draggableEnabled = Boolean(canDrag && onMove);
 
-  const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>({});
   const [activeDrag, setActiveDrag] = useState<{
     item: T;
     columnId: string;
   } | null>(null);
   const [overColumnId, setOverColumnId] = useState<string | null>(null);
-  const autoExpandTimerRef = useRef<number | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -380,66 +299,13 @@ export function KanbanBoard<T extends { id: string }>({
       window.removeEventListener('resize', onResize);
       el.removeEventListener('scroll', updateScrollState);
     };
-  }, [updateScrollState, columns, collapsedMap]);
+  }, [updateScrollState, columns]);
 
   const scrollByColumn = (dir: -1 | 1) => {
     const el = scrollRef.current;
     if (!el) return;
     el.scrollBy({ left: dir * 316, behavior: 'smooth' });
   };
-
-  const isColumnCollapsed = useCallback(
-    (col: KanbanColumnDef<T>) => {
-      if (col.id in collapsedMap) return collapsedMap[col.id];
-      return Boolean(col.defaultCollapsed);
-    },
-    [collapsedMap]
-  );
-
-  const hasCollapsibleDefaults = useMemo(
-    () => columns.some((c) => Boolean(c.defaultCollapsed)),
-    [columns]
-  );
-
-  const allExpanded = useMemo(
-    () => columns.every((c) => !isColumnCollapsed(c)),
-    [columns, isColumnCollapsed]
-  );
-
-  const toggleColumn = useCallback(
-    (columnId: string) => {
-      setCollapsedMap((prev) => {
-        const col = columns.find((c) => c.id === columnId);
-        const current =
-          columnId in prev ? prev[columnId] : Boolean(col?.defaultCollapsed);
-        return { ...prev, [columnId]: !current };
-      });
-    },
-    [columns]
-  );
-
-  const toggleExpandOrCollapseClosed = useCallback(() => {
-    const next: Record<string, boolean> = {};
-    if (allExpanded) {
-      for (const col of columns) {
-        next[col.id] = Boolean(col.defaultCollapsed);
-      }
-    } else {
-      for (const col of columns) {
-        next[col.id] = false;
-      }
-    }
-    setCollapsedMap(next);
-  }, [allExpanded, columns]);
-
-  const clearAutoExpandTimer = useCallback(() => {
-    if (autoExpandTimerRef.current !== null) {
-      window.clearTimeout(autoExpandTimerRef.current);
-      autoExpandTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => () => clearAutoExpandTimer(), [clearAutoExpandTimer]);
 
   const itemLookup = useMemo(() => {
     const map = new Map<string, { item: T; columnId: string }>();
@@ -469,20 +335,10 @@ export function KanbanBoard<T extends { id: string }>({
     const targetColId = resolveColumnIdFromOver(event.over?.id);
     if (targetColId !== overColumnId) {
       setOverColumnId(targetColId);
-      clearAutoExpandTimer();
-      if (targetColId) {
-        const targetCol = columns.find((c) => c.id === targetColId);
-        if (targetCol && isColumnCollapsed(targetCol)) {
-          autoExpandTimerRef.current = window.setTimeout(() => {
-            setCollapsedMap((prev) => ({ ...prev, [targetColId]: false }));
-          }, 600);
-        }
-      }
     }
   };
 
   const handleDragEnd = (event: DragEndEvent) => {
-    clearAutoExpandTimer();
     const draggedId = String(event.active.id);
     const fromColId =
       activeDrag?.columnId ?? itemLookup.get(draggedId)?.columnId ?? null;
@@ -507,41 +363,20 @@ export function KanbanBoard<T extends { id: string }>({
       aria-label={ariaLabel}
       className="flex flex-col gap-2"
     >
-      {/* Compact toolbar */}
-      {(hasCollapsibleDefaults || toolbarExtra || columns.length > 0) && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Compact toolbar (mobile pager + optional extra actions) */}
+      {(toolbarExtra || columns.length > 0) && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 ${
+            toolbarExtra ? '' : 'sm:hidden'
+          }`}
+        >
           <div className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
             {activeMobileCol && (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-0.5 font-medium sm:hidden">
-                <span
-                  className={`h-2 w-2 rounded-full ${DOT_CLASS_MAP[activeMobileCol.dotColor]}`}
-                />
                 {activeMobileCol.label} {mobileActiveIdx + 1}/{columns.length}
               </span>
             )}
             {toolbarExtra}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            {hasCollapsibleDefaults && (
-              <button
-                type="button"
-                onClick={toggleExpandOrCollapseClosed}
-                className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[12px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
-              >
-                {allExpanded ? (
-                  <>
-                    <ChevronsRightLeft className="h-3.5 w-3.5" />
-                    Collapse closed
-                  </>
-                ) : (
-                  <>
-                    <ChevronsLeftRight className="h-3.5 w-3.5" />
-                    Expand all
-                  </>
-                )}
-              </button>
-            )}
           </div>
         </div>
       )}
@@ -584,11 +419,9 @@ export function KanbanBoard<T extends { id: string }>({
             <KanbanColumnView
               key={column.id}
               column={column}
-              collapsed={isColumnCollapsed(column)}
               canDrag={draggableEnabled}
               isOverTarget={overColumnId === column.id}
               isDraggingActive={Boolean(activeDrag)}
-              onToggleCollapse={toggleColumn}
               renderCard={renderCard}
             />
           ))}
@@ -609,7 +442,6 @@ export function KanbanBoard<T extends { id: string }>({
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
       onDragCancel={() => {
-        clearAutoExpandTimer();
         setActiveDrag(null);
         setOverColumnId(null);
       }}

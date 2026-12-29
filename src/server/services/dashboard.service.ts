@@ -15,18 +15,18 @@ import {
   Workspace,
 } from "@/server/models";
 import {
+  assertAllowedEmployeeFilter,
   clampScope,
-  getDirectReportIds,
+  getAllowedEmployeeIds,
   getScope,
-  getSubordinateIds,
   hasAction,
   requireAction,
+  resolveAllowedEmployeeIdsForScope,
 } from "@/server/rbac";
 import { computeEmployeePerformanceMetrics } from "@/server/services/report.service";
 import { VisibilityScope } from "@/server/types/rbac";
 import { NotFoundError, ValidationError } from "@/server/utils/errors";
 import { parseDateRange } from "@/server/utils/dateRange";
-import { getDayBoundsInTimeZone } from "@/server/utils/time";
 
 function decimalToNumber(value: unknown): number {
   if (value === null || value === undefined) return 0;
@@ -91,22 +91,19 @@ export function getAllowedDashboardEmployeeIds(
   subordinateIds: string[],
   allActiveEmployeeIds: string[]
 ): string[] {
-  if (effectiveScope === "DirectReports") {
-    return Array.from(new Set([callerId, ...directReportIds]));
-  }
-  if (effectiveScope === "SubordinateHierarchy") {
-    return Array.from(new Set([callerId, ...subordinateIds]));
-  }
-  if (effectiveScope === "AllWorkspaceRecords") {
-    return Array.from(new Set(allActiveEmployeeIds));
-  }
-  return [callerId];
+  return resolveAllowedEmployeeIdsForScope(
+    effectiveScope,
+    callerId,
+    directReportIds,
+    subordinateIds,
+    allActiveEmployeeIds
+  );
 }
 
 export async function getDashboardFilterOptions(ctx: AuthContext) {
   requireAction(ctx, "Dashboard", "View");
 
-  const maxAllowedScope = getScope(ctx.permissions, "Dashboard");
+  const allowedIds = await getAllowedEmployeeIds(ctx, "Dashboard");
 
   const [pipelines, employees] = await Promise.all([
     Pipeline.find({
@@ -116,48 +113,14 @@ export async function getDashboardFilterOptions(ctx: AuthContext) {
       .select("_id pipelineName isDefault")
       .sort({ isDefault: -1, pipelineName: 1 })
       .lean(),
-    (async () => {
-      if (maxAllowedScope === "AllWorkspaceRecords") {
-        return Employee.find({
-          workspaceId: ctx.workspaceId,
-          isArchived: false,
-        })
-          .select("_id fullName")
-          .sort({ fullName: 1 })
-          .lean();
-      }
-      if (maxAllowedScope === "DirectReports") {
-        const directIds = await getDirectReportIds(ctx.workspaceId, ctx.employeeId);
-        const ids = Array.from(new Set([ctx.employeeId, ...directIds]));
-        return Employee.find({
-          _id: { $in: ids },
-          workspaceId: ctx.workspaceId,
-          isArchived: false,
-        })
-          .select("_id fullName")
-          .sort({ fullName: 1 })
-          .lean();
-      }
-      if (maxAllowedScope === "SubordinateHierarchy") {
-        const subIds = await getSubordinateIds(ctx.workspaceId, ctx.employeeId);
-        const ids = Array.from(new Set([ctx.employeeId, ...subIds]));
-        return Employee.find({
-          _id: { $in: ids },
-          workspaceId: ctx.workspaceId,
-          isArchived: false,
-        })
-          .select("_id fullName")
-          .sort({ fullName: 1 })
-          .lean();
-      }
-      return Employee.find({
-        _id: ctx.employeeId,
-        workspaceId: ctx.workspaceId,
-        isArchived: false,
-      })
-        .select("_id fullName")
-        .lean();
-    })(),
+    Employee.find({
+      _id: { $in: allowedIds },
+      workspaceId: ctx.workspaceId,
+      isArchived: false,
+    })
+      .select("_id fullName")
+      .sort({ fullName: 1 })
+      .lean(),
   ]);
 
   const defaultPipe = pipelines.find((p) => p.isDefault) ?? pipelines[0];
@@ -214,44 +177,12 @@ export async function getDashboardData(
     ? clampScope(input.viewScope, maxAllowedScope)
     : maxAllowedScope;
 
-  let directReportIds: string[] = [];
-  let subordinateIds: string[] = [];
-  let allActiveIds: string[] = [];
-
-  if (effectiveScope === "DirectReports") {
-    directReportIds = await getDirectReportIds(ctx.workspaceId, ctx.employeeId);
-  } else if (effectiveScope === "SubordinateHierarchy") {
-    subordinateIds = await getSubordinateIds(ctx.workspaceId, ctx.employeeId);
-  } else if (effectiveScope === "AllWorkspaceRecords") {
-    const allEmps = await Employee.find({
-      workspaceId: ctx.workspaceId,
-      isArchived: false,
-    })
-      .select("_id")
-      .lean();
-    allActiveIds = allEmps.map((e) => e._id.toString());
-  }
-
-  const allowedStringIds = getAllowedDashboardEmployeeIds(
-    effectiveScope,
-    ctx.employeeId,
-    directReportIds,
-    subordinateIds,
-    allActiveIds
+  const allowedStringIds = await assertAllowedEmployeeFilter(
+    ctx,
+    "Dashboard",
+    input.targetEmployeeId,
+    effectiveScope
   );
-
-  if (input.targetEmployeeId) {
-    if (!Types.ObjectId.isValid(input.targetEmployeeId)) {
-      throw new ValidationError("Invalid targetEmployeeId", undefined, "INVALID_FILTER");
-    }
-    if (!allowedStringIds.includes(input.targetEmployeeId)) {
-      throw new ValidationError(
-        "Selected employee is not available for this scope",
-        undefined,
-        "INVALID_FILTER"
-      );
-    }
-  }
 
   const allowedObjectIds = allowedStringIds.map((id) => new Types.ObjectId(id));
   const baseScopeFilter = await buildEffectiveScopeFilter(
@@ -269,7 +200,7 @@ export async function getDashboardData(
   const canViewReports = hasAction(ctx.permissions, "Reports", "View");
 
   const dateRangeFilter = { createdAt: { $gte: from, $lt: toExclusive } };
-  const kpis: Record<string, number> = {};
+  const kpis: Record<string, number | null> = {};
   const response: Record<string, unknown> = {
     meta: {
       dateFrom: fromLabel,
@@ -334,10 +265,20 @@ export async function getDashboardData(
         isArchived: false,
       }).lean();
 
-    const dealMatch = {
+    // Open Pipeline is a SNAPSHOT as of now (never filtered by date range)
+    const openPipelineMatch: Record<string, unknown> = {
       ...baseScopeFilter,
-      ...dateRangeFilter,
       isArchived: false,
+      closureStatus: "Open",
+      ...(pipeline ? { pipelineId: pipeline._id } : {}),
+    };
+
+    // Won Revenue & Win Rate are based on closedAt in the selected date range
+    const closedInRangeMatch: Record<string, unknown> = {
+      ...baseScopeFilter,
+      isArchived: false,
+      closureStatus: { $in: ["Won", "Lost"] },
+      closedAt: { $gte: from, $lt: toExclusive },
     };
 
     // Monthly sales trend always ignores date filter and shows the last 6 months
@@ -349,13 +290,27 @@ export async function getDashboardData(
       ...(pipeline ? { pipelineId: pipeline._id } : {}),
     };
 
-    const [dealSummary, monthlyTrend] = await Promise.all([
+    const [openSummary, closedSummary, monthlyTrend] = await Promise.all([
+      Deal.aggregate<{
+        _id: null;
+        count: number;
+        totalValue: Types.Decimal128;
+      }>([
+        { $match: openPipelineMatch },
+        {
+          $group: {
+            _id: null,
+            count: { $sum: 1 },
+            totalValue: { $sum: "$dealValue" },
+          },
+        },
+      ]),
       Deal.aggregate<{
         _id: string;
         count: number;
         totalValue: Types.Decimal128;
       }>([
-        { $match: dealMatch },
+        { $match: closedInRangeMatch },
         {
           $group: {
             _id: "$closureStatus",
@@ -390,15 +345,14 @@ export async function getDashboardData(
       ]),
     ]);
 
-    let openPipelineValue = 0;
+    const openPipelineValue =
+      openSummary.length > 0 ? decimalToNumber(openSummary[0].totalValue) : 0;
     let wonRevenue = 0;
     let wonCount = 0;
     let lostCount = 0;
 
-    for (const row of dealSummary) {
-      if (row._id === "Open") {
-        openPipelineValue = decimalToNumber(row.totalValue);
-      } else if (row._id === "Won") {
+    for (const row of closedSummary) {
+      if (row._id === "Won") {
         wonRevenue = decimalToNumber(row.totalValue);
         wonCount = row.count;
       } else if (row._id === "Lost") {
@@ -408,7 +362,7 @@ export async function getDashboardData(
 
     const closedTotal = wonCount + lostCount;
     const winRatePct =
-      closedTotal > 0 ? Math.round((wonCount / closedTotal) * 10000) / 100 : 0;
+      closedTotal > 0 ? Math.round((wonCount / closedTotal) * 10000) / 100 : null;
 
     kpis.openPipelineValue = openPipelineValue;
     kpis.wonRevenue = wonRevenue;
@@ -462,7 +416,7 @@ export async function getDashboardData(
         }>([
           {
             $match: {
-              ...dealMatch,
+              ...openPipelineMatch,
               pipelineId: pipeline._id,
             },
           },
@@ -502,9 +456,9 @@ export async function getDashboardData(
 
   // Tasks widgets
   if (canViewTasks) {
-    const { endOfDay } = getDayBoundsInTimeZone(timeZone, now);
+    const rangeIncludesToday = from <= now && now < toExclusive;
 
-    const [overdueTasksCount, upcomingTasks] = await Promise.all([
+    const [overdueTasksCount, rangeTasks, currentOverdueTasks] = await Promise.all([
       Task.countDocuments({
         ...baseScopeFilter,
         isArchived: false,
@@ -514,15 +468,39 @@ export async function getDashboardData(
       Task.find({
         ...baseScopeFilter,
         isArchived: false,
-        status: { $in: ["Pending", "InProgress"] },
-        dueAt: { $lte: endOfDay },
+        dueAt: { $gte: from, $lt: toExclusive },
       })
         .sort({ dueAt: 1 })
         .limit(10),
+      rangeIncludesToday
+        ? Task.find({
+            ...baseScopeFilter,
+            isArchived: false,
+            status: { $in: ["Pending", "InProgress"] },
+            dueAt: { $lt: now },
+          })
+            .sort({ dueAt: 1 })
+            .limit(10)
+        : Promise.resolve([]),
     ]);
 
+    const seenIds = new Set<string>();
+    const combined = [...rangeTasks, ...currentOverdueTasks].filter((t) => {
+      const id = t._id.toString();
+      if (seenIds.has(id)) return false;
+      seenIds.add(id);
+      return true;
+    });
+    // Open first, then completed/cancelled
+    combined.sort((a, b) => {
+      const aDone = a.status === "Completed" || a.status === "Cancelled" ? 1 : 0;
+      const bDone = b.status === "Completed" || b.status === "Cancelled" ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      return (a.dueAt?.getTime() ?? 0) - (b.dueAt?.getTime() ?? 0);
+    });
+
     kpis.overdueTasksCount = overdueTasksCount;
-    response.upcomingTasks = upcomingTasks;
+    response.upcomingTasks = combined.slice(0, 10);
   }
 
   // Employee Performance widget (requires Reports.View, reuses report.service aggregation)
@@ -586,7 +564,10 @@ export async function getDashboardData(
 
   if (canViewLeads) {
     activityPromises.push(
-      LeadHistory.find({ workspaceId: ctx.workspaceId })
+      LeadHistory.find({
+        workspaceId: ctx.workspaceId,
+        createdAt: { $gte: from, $lt: toExclusive },
+      })
         .sort({ createdAt: -1 })
         .limit(10)
         .lean()
@@ -597,7 +578,10 @@ export async function getDashboardData(
   }
   if (canViewCustomers) {
     activityPromises.push(
-      CompanyHistory.find({ workspaceId: ctx.workspaceId })
+      CompanyHistory.find({
+        workspaceId: ctx.workspaceId,
+        createdAt: { $gte: from, $lt: toExclusive },
+      })
         .sort({ createdAt: -1 })
         .limit(10)
         .lean()
@@ -608,7 +592,10 @@ export async function getDashboardData(
   }
   if (canViewDeals) {
     activityPromises.push(
-      DealHistory.find({ workspaceId: ctx.workspaceId })
+      DealHistory.find({
+        workspaceId: ctx.workspaceId,
+        createdAt: { $gte: from, $lt: toExclusive },
+      })
         .sort({ createdAt: -1 })
         .limit(10)
         .lean()
@@ -626,6 +613,7 @@ export async function getDashboardData(
       CustomerInteraction.find({
         workspaceId: ctx.workspaceId,
         entityType: { $in: allowedEntityTypes },
+        occurredAt: { $gte: from, $lt: toExclusive },
       })
         .sort({ occurredAt: -1 })
         .limit(10)

@@ -16,6 +16,7 @@ import {
   Workspace,
 } from "@/server/models";
 import {
+  assertAllowedEmployeeFilter,
   buildScopeFilter,
   getScopedRecordOrThrow,
   hasAction,
@@ -266,7 +267,7 @@ export async function listTasks(
   if (filters.priority) query.priority = filters.priority;
   if (filters.taskType) query.taskType = filters.taskType;
   if (filters.assignedEmployeeId) {
-    assertValidObjectId(filters.assignedEmployeeId, "assignedEmployeeId");
+    await assertAllowedEmployeeFilter(ctx, "Tasks", filters.assignedEmployeeId);
     query.assignedEmployeeId = filters.assignedEmployeeId;
   }
   if (filters.relatedEntityType) {

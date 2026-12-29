@@ -19,6 +19,8 @@ export const GET = withAuth(async (req, _context, auth) => {
   const companyId = searchParams.get("companyId")?.trim() || undefined;
   const search = searchParams.get("search")?.trim() || undefined;
   const isArchivedParam = searchParams.get("isArchived");
+  const expectedClosingDate =
+    searchParams.get("expectedClosingDate")?.trim() || undefined;
   const dateFrom = searchParams.get("dateFrom")?.trim() || undefined;
   const dateTo = searchParams.get("dateTo")?.trim() || undefined;
 
@@ -42,6 +44,7 @@ export const GET = withAuth(async (req, _context, auth) => {
     companyId,
     search,
     isArchived,
+    expectedClosingDate,
     dateFrom,
     dateTo,
   });

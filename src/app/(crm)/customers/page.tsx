@@ -330,11 +330,46 @@ function CustomersDirectoryContent() {
             )}
             {row.contact.isArchived && <StatusDot status="Archived" tone="muted" />}
           </div>
+          {row.contact.companyName && (
+            <span className="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--text-muted)] md:hidden">
+              <Building2 className="h-3 w-3 shrink-0" />
+              <span className="truncate">
+                {row.contact.companyName}
+                {row.contact.companyIsArchived ? ' (archived)' : ''}
+              </span>
+            </span>
+          )}
           <span className="text-xs text-[var(--text-muted)]">
             {row.contact.email}
           </span>
         </div>
       ),
+    },
+    {
+      key: 'company',
+      header: 'Company',
+      hideOnMobile: true,
+      render: (row) => {
+        if (!row.contact.companyId || !row.contact.companyName) {
+          return <span className="text-xs text-[var(--text-muted)]">—</span>;
+        }
+        const label = row.contact.companyIsArchived
+          ? `${row.contact.companyName} (archived)`
+          : row.contact.companyName;
+        return (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              router.push(`/customers/${row.contact.companyId}`);
+            }}
+            className="inline-flex max-w-[220px] items-center gap-1.5 text-[13px] text-[var(--text-muted)] hover:text-[var(--accent)] hover:underline cursor-pointer"
+          >
+            <Building2 className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{label}</span>
+          </button>
+        );
+      },
     },
     {
       key: 'phone',

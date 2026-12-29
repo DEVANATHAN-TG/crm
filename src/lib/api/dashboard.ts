@@ -65,7 +65,7 @@ export interface DashboardResponse {
     totalLeads?: number;
     openPipelineValue?: number;
     wonRevenue?: number;
-    winRatePct?: number;
+    winRatePct?: number | null;
     overdueTasksCount?: number;
   };
   leadStatusSummary?: DashboardLeadStatusItem[];

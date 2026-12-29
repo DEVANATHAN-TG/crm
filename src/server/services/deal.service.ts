@@ -14,6 +14,7 @@ import {
   Workspace,
 } from "@/server/models";
 import {
+  assertAllowedEmployeeFilter,
   buildScopeFilter,
   getScopedRecordOrThrow,
   requireAction,
@@ -86,7 +87,8 @@ async function findScopedDeal(
 async function getStageColumnTotals(
   ctx: AuthContext,
   pipelineId: Types.ObjectId | string,
-  stageIds: (Types.ObjectId | string)[]
+  stageIds: (Types.ObjectId | string)[],
+  extraMatch: Record<string, unknown> = {}
 ): Promise<Record<string, { count: number; totalValue: number }>> {
   const scopeFilter = await buildScopeFilter(ctx, "Deals", {
     ownerField: "createdBy",
@@ -108,6 +110,7 @@ async function getStageColumnTotals(
         pipelineId: typeof pipelineId === "string" ? new Types.ObjectId(pipelineId) : pipelineId,
         dealStageId: { $in: objectStageIds },
         isArchived: false,
+        ...extraMatch,
       },
     },
     {
@@ -205,18 +208,23 @@ export async function listDeals(
     companyId?: string;
     search?: string;
     isArchived?: boolean;
+    expectedClosingDate?: string;
     dateFrom?: string;
     dateTo?: string;
   }
 ) {
   requireAction(ctx, "Deals", "View");
 
+  const hasDateFilter = Boolean(
+    filters.expectedClosingDate || filters.dateFrom || filters.dateTo
+  );
+
   const [scopeFilter, workspace] = await Promise.all([
     buildScopeFilter(ctx, "Deals", {
       ownerField: "createdBy",
       assignedField: "assignedEmployeeId",
     }),
-    filters.dateFrom || filters.dateTo
+    hasDateFilter
       ? Workspace.findById(ctx.workspaceId).select("timeZone").lean()
       : Promise.resolve(null),
   ]);
@@ -226,7 +234,17 @@ export async function listDeals(
     isArchived: filters.isArchived ?? false,
   };
 
-  if (filters.dateFrom || filters.dateTo) {
+  if (filters.expectedClosingDate) {
+    const timeZone = workspace?.timeZone ?? "UTC";
+    const range = parseDateRange(
+      {
+        dateFrom: filters.expectedClosingDate,
+        dateTo: filters.expectedClosingDate,
+      },
+      timeZone
+    );
+    query.expectedClosingDate = { $gte: range.from, $lt: range.toExclusive };
+  } else if (filters.dateFrom || filters.dateTo) {
     const timeZone = workspace?.timeZone ?? "UTC";
     const closeFilter: Record<string, Date> = {};
     if (filters.dateFrom && filters.dateTo) {
@@ -264,7 +282,7 @@ export async function listDeals(
     query.closureStatus = filters.closureStatus;
   }
   if (filters.assignedEmployeeId) {
-    assertValidObjectId(filters.assignedEmployeeId, "assignedEmployeeId");
+    await assertAllowedEmployeeFilter(ctx, "Deals", filters.assignedEmployeeId);
     query.assignedEmployeeId = filters.assignedEmployeeId;
   }
   if (filters.companyId) {
@@ -291,7 +309,12 @@ export async function listDeals(
 export async function getDealsBoard(
   ctx: AuthContext,
   pipelineId?: string,
-  perStage = 12
+  perStage = 12,
+  filters: {
+    expectedClosingDate?: string;
+    closureStatus?: ClosureStatus;
+    assignedEmployeeId?: string;
+  } = {}
 ) {
   requireAction(ctx, "Deals", "View");
 
@@ -301,17 +324,22 @@ export async function getDealsBoard(
     assertValidObjectId(pipelineId, "pipelineId");
   }
 
-  const pipeline = pipelineId
-    ? await Pipeline.findOne({
-        _id: pipelineId,
-        workspaceId: ctx.workspaceId,
-        isArchived: false,
-      }).lean()
-    : await Pipeline.findOne({
-        workspaceId: ctx.workspaceId,
-        isDefault: true,
-        isArchived: false,
-      }).lean();
+  const [pipeline, workspace] = await Promise.all([
+    pipelineId
+      ? Pipeline.findOne({
+          _id: pipelineId,
+          workspaceId: ctx.workspaceId,
+          isArchived: false,
+        }).lean()
+      : Pipeline.findOne({
+          workspaceId: ctx.workspaceId,
+          isDefault: true,
+          isArchived: false,
+        }).lean(),
+    filters.expectedClosingDate
+      ? Workspace.findById(ctx.workspaceId).select("timeZone").lean()
+      : Promise.resolve(null),
+  ]);
 
   if (!pipeline) {
     throw new NotFoundError("Pipeline not found");
@@ -330,6 +358,31 @@ export async function getDealsBoard(
     assignedField: "assignedEmployeeId",
   });
 
+  const extraMatch: Record<string, unknown> = {};
+  if (filters.expectedClosingDate) {
+    const timeZone = workspace?.timeZone ?? "UTC";
+    const range = parseDateRange(
+      {
+        dateFrom: filters.expectedClosingDate,
+        dateTo: filters.expectedClosingDate,
+      },
+      timeZone
+    );
+    extraMatch.expectedClosingDate = {
+      $gte: range.from,
+      $lt: range.toExclusive,
+    };
+  }
+  if (filters.closureStatus) {
+    extraMatch.closureStatus = filters.closureStatus;
+  }
+  if (filters.assignedEmployeeId) {
+    await assertAllowedEmployeeFilter(ctx, "Deals", filters.assignedEmployeeId);
+    extraMatch.assignedEmployeeId = new Types.ObjectId(
+      filters.assignedEmployeeId
+    );
+  }
+
   const stageIds = stages.map((s) => s._id);
 
   const [perStageResults, columnTotals] = await Promise.all([
@@ -340,12 +393,13 @@ export async function getDealsBoard(
           pipelineId: pipeline._id,
           dealStageId: stage._id,
           isArchived: false,
+          ...extraMatch,
         })
           .sort({ expectedClosingDate: 1, createdAt: -1 })
           .limit(safePerStage)
       )
     ),
-    getStageColumnTotals(ctx, pipeline._id, stageIds),
+    getStageColumnTotals(ctx, pipeline._id, stageIds, extraMatch),
   ]);
 
   const allLoadedDeals = perStageResults.flat();

@@ -33,7 +33,7 @@ import {
 } from '@/store/rbac';
 import { usePipelines } from '@/hooks/usePipelines';
 import { useEmployeeOptions } from '@/hooks/useEmployeeOptions';
-import { EmployeeOptionApiDto, employeesApi } from '@/lib/api/employees';
+import { useScopedEmployeeFilterOptions } from '@/hooks/useScopedEmployeeFilterOptions';
 import {
   DealBoardResponse,
   DealWithVersion,
@@ -98,6 +98,27 @@ function toYmdInTimeZone(isoDate: string, timeZone: string): string {
   }).format(date);
 }
 
+function getTodayYmdInTimeZone(timeZone: string): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function formatShortDate(ymd: string): string {
+  if (!ymd) return '';
+  const d = new Date(`${ymd}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return ymd;
+  return new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(d);
+}
+
 function DealsPageContent() {
   const router = useRouter();
   const { toast } = useToast();
@@ -110,15 +131,21 @@ function DealsPageContent() {
   const canEdit = hasAction(permissions, 'Deals', 'Edit');
   const canDelete = hasAction(permissions, 'Deals', 'Delete');
 
+  const todayYmd = useMemo(
+    () => getTodayYmdInTimeZone(workspace.timeZone || 'UTC'),
+    [workspace.timeZone]
+  );
+
   const {
     pipelines,
     isLoading: pipelinesLoading,
     error: pipelinesError,
   } = usePipelines();
   const { employees } = useEmployeeOptions();
-  const [filterEmployeeOptions, setFilterEmployeeOptions] = useState<
-    EmployeeOptionApiDto[]
-  >([]);
+  const {
+    options: filterEmployeeOptions,
+    shouldShowFilter: showEmployeeFilter,
+  } = useScopedEmployeeFilterOptions('Deals', canView);
 
   const [viewMode, setViewMode] = useState<ViewMode>('board');
   const [selectedPipelineId, setSelectedPipelineId] = useState<string>('');
@@ -150,12 +177,16 @@ function DealsPageContent() {
   );
   const [ownerFilter, setOwnerFilter] = useState('');
   const [showArchived, setShowArchived] = useState(false);
-  const [closeDateFilter, setCloseDateFilter] = useState('');
+  const [closeDateFilter, setCloseDateFilter] = useState(() =>
+    getTodayYmdInTimeZone(workspace.timeZone || 'UTC')
+  );
   const [filterOpen, setFilterOpen] = useState(false);
   const [draftPipelineId, setDraftPipelineId] = useState('');
   const [draftStatus, setDraftStatus] = useState<'' | 'Open' | 'Won' | 'Lost'>('');
   const [draftOwner, setDraftOwner] = useState('');
-  const [draftCloseDate, setDraftCloseDate] = useState('');
+  const [draftCloseDate, setDraftCloseDate] = useState(() =>
+    getTodayYmdInTimeZone(workspace.timeZone || 'UTC')
+  );
   const [draftShowArchived, setDraftShowArchived] = useState(false);
   const [tableLoading, setTableLoading] = useState(false);
   const [tableError, setTableError] = useState<string | null>(null);
@@ -216,30 +247,17 @@ function DealsPageContent() {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  // Load scoped employee options for the Owner filter dropdown
-  useEffect(() => {
-    if (!canView) return;
-    let active = true;
-    employeesApi
-      .listOptions({ module: 'Deals', limit: 100 })
-      .then((items) => {
-        if (active) setFilterEmployeeOptions(items);
-      })
-      .catch(() => {
-        if (active) setFilterEmployeeOptions([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, [canView]);
-
-  // Load swimlane board (first 12 per stage, server-aggregated totals)
+  // Load swimlane board (first 12 per stage, server-aggregated totals with active filters)
   useEffect(() => {
     if (!canView || viewMode !== 'board') return;
     let active = true;
 
     dealsApi
-      .getBoard(activePipelineId || undefined, BOARD_PER_STAGE)
+      .getBoard(activePipelineId || undefined, BOARD_PER_STAGE, {
+        expectedClosingDate: closeDateFilter || undefined,
+        closureStatus: statusFilter || undefined,
+        assignedEmployeeId: ownerFilter || undefined,
+      })
       .then((data) => {
         if (!active) return;
         setBoard(data);
@@ -264,7 +282,15 @@ function DealsPageContent() {
     return () => {
       active = false;
     };
-  }, [canView, viewMode, activePipelineId, boardReloadTick]);
+  }, [
+    canView,
+    viewMode,
+    activePipelineId,
+    closeDateFilter,
+    statusFilter,
+    ownerFilter,
+    boardReloadTick,
+  ]);
 
   // Load Table view
   useEffect(() => {
@@ -280,8 +306,7 @@ function DealsPageContent() {
         assignedEmployeeId: ownerFilter || undefined,
         search: debouncedSearch || undefined,
         isArchived: showArchived,
-        dateFrom: closeDateFilter || undefined,
-        dateTo: closeDateFilter || undefined,
+        expectedClosingDate: closeDateFilter || undefined,
       })
       .then((res) => {
         if (!active) return;
@@ -396,7 +421,7 @@ function DealsPageContent() {
       : 0) +
     (statusFilter ? 1 : 0) +
     (ownerFilter ? 1 : 0) +
-    (closeDateFilter ? 1 : 0) +
+    (closeDateFilter !== todayYmd ? 1 : 0) +
     (viewMode === 'table' && showArchived ? 1 : 0);
 
   const toggleFilterPanel = () => {
@@ -414,26 +439,26 @@ function DealsPageContent() {
     if (e) e.preventDefault();
     if (draftPipelineId && draftPipelineId !== selectedPipelineId) {
       setSelectedPipelineId(draftPipelineId);
-      if (viewMode === 'board') setBoardLoading(true);
     }
     setStatusFilter(draftStatus);
     setOwnerFilter(draftOwner);
     setCloseDateFilter(draftCloseDate);
     setShowArchived(draftShowArchived);
     setTablePage(1);
-    if (viewMode === 'table') setTableLoading(true);
+    if (viewMode === 'board') setBoardLoading(true);
+    else setTableLoading(true);
   };
 
   const clearDraftFilters = () => {
     setDraftPipelineId(defaultPipelineId);
     setDraftStatus('');
     setDraftOwner('');
-    setDraftCloseDate('');
+    setDraftCloseDate(todayYmd);
     setDraftShowArchived(false);
     setSelectedPipelineId('');
     setStatusFilter('');
     setOwnerFilter('');
-    setCloseDateFilter('');
+    setCloseDateFilter(todayYmd);
     setShowArchived(false);
     setTablePage(1);
     if (viewMode === 'board') setBoardLoading(true);
@@ -660,34 +685,22 @@ function DealsPageContent() {
     [viewMode, mappedBoardDeals.byId, tableItems]
   );
 
-  const hasBoardClientFilter = Boolean(
-    statusFilter || ownerFilter || closeDateFilter
-  );
-
   const columns: KanbanColumnDef<Deal>[] = useMemo(() => {
     if (!board) return [];
     return board.columns.map((col) => {
       const dealsInLane = (mappedBoardDeals.byStage.get(col.stage.id) ?? []).map(
         (x) => x.deal
       );
-      const count = hasBoardClientFilter ? dealsInLane.length : col.totals.count;
-      const totalValue = hasBoardClientFilter
-        ? dealsInLane.reduce((sum, d) => sum + (d.dealValue ?? 0), 0)
-        : col.totals.totalValue;
-      const isClosed =
-        col.stage.stageCategory === 'Won' || col.stage.stageCategory === 'Lost';
-
       return {
         id: col.stage.id,
         label: col.stage.stageName,
         dotColor: getLaneDotColor(col.stage.stageCategory),
-        count,
-        totalLabel: formatCurrency(totalValue, workspace.currencyCode),
+        count: col.totals.count,
+        totalLabel: formatCurrency(col.totals.totalValue, workspace.currencyCode),
         subtitle: `${col.stage.probability}%`,
-        defaultCollapsed: isClosed,
         items: dealsInLane,
         emptyText: 'Drop a deal here',
-        hasMore: Boolean(!hasBoardClientFilter && col.hasMore),
+        hasMore: Boolean(col.hasMore),
         isLoadingMore: Boolean(stageLoadingMore[col.stage.id]),
         onLoadMore: () => void handleLoadMoreStage(col.stage.id),
       };
@@ -695,7 +708,6 @@ function DealsPageContent() {
   }, [
     board,
     mappedBoardDeals.byStage,
-    hasBoardClientFilter,
     workspace.currencyCode,
     stageLoadingMore,
     handleLoadMoreStage,
@@ -796,7 +808,7 @@ function DealsPageContent() {
       },
       {
         key: 'owner',
-        header: 'Owner',
+        header: 'Employee',
         render: ({ deal }) => (
           <span className="text-[13px] text-[var(--text-secondary)]">
             {deal.assignedEmployeeId
@@ -991,9 +1003,7 @@ function DealsPageContent() {
             <form onSubmit={applyDraftFilters} className="space-y-3">
               <div
                 className={`grid grid-cols-1 gap-3 sm:grid-cols-2 ${
-                  filterEmployeeOptions.length > 1
-                    ? 'lg:grid-cols-4'
-                    : 'lg:grid-cols-3'
+                  showEmployeeFilter ? 'lg:grid-cols-4' : 'lg:grid-cols-3'
                 }`}
               >
                 <div className="space-y-1">
@@ -1067,13 +1077,13 @@ function DealsPageContent() {
                   </select>
                 </div>
 
-                {filterEmployeeOptions.length > 1 && (
+                {showEmployeeFilter && (
                   <div className="space-y-1">
                     <label
                       htmlFor="deals-owner-filter"
                       className="block text-xs font-medium text-[var(--text-secondary)]"
                     >
-                      Owner
+                      Employee
                     </label>
                     <select
                       id="deals-owner-filter"
@@ -1082,10 +1092,10 @@ function DealsPageContent() {
                       onChange={(e) => setDraftOwner(e.target.value)}
                       className="h-9 w-full rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-[13px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
                     >
-                      <option value="">All Owners</option>
+                      <option value="">All</option>
                       {filterEmployeeOptions.map((emp) => (
                         <option key={emp.id} value={emp.id}>
-                          {emp.id === currentUser.id ? 'Me' : emp.fullName}
+                          {emp.isMe ? 'Me' : emp.fullName}
                         </option>
                       ))}
                     </select>
@@ -1131,6 +1141,88 @@ function DealsPageContent() {
                 </div>
               </div>
             </form>
+          </div>
+        )}
+
+        {/* Active filter chips row */}
+        {(closeDateFilter || statusFilter || ownerFilter) && (
+          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+            {closeDateFilter && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[var(--text-primary)]">
+                <span>
+                  Expected close:{' '}
+                  <strong>
+                    {closeDateFilter === todayYmd
+                      ? 'Today'
+                      : formatShortDate(closeDateFilter)}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  aria-label="Clear expected close date filter"
+                  onClick={() => {
+                    setCloseDateFilter('');
+                    setDraftCloseDate('');
+                    setTablePage(1);
+                    if (viewMode === 'board') setBoardLoading(true);
+                    else setTableLoading(true);
+                  }}
+                  className="rounded-full p-0.5 text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            )}
+            {statusFilter && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[var(--text-primary)]">
+                <span>
+                  Status: <strong>{statusFilter}</strong>
+                </span>
+                <button
+                  type="button"
+                  aria-label="Clear status filter"
+                  onClick={() => {
+                    setStatusFilter('');
+                    setDraftStatus('');
+                    setTablePage(1);
+                    if (viewMode === 'board') setBoardLoading(true);
+                    else setTableLoading(true);
+                  }}
+                  className="rounded-full p-0.5 text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            )}
+            {ownerFilter && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[var(--text-primary)]">
+                <span>
+                  Employee:{' '}
+                  <strong>
+                    {ownerFilter === currentUser.id
+                      ? 'Me'
+                      : filterEmployeeOptions.find((e) => e.id === ownerFilter)
+                          ?.fullName ??
+                        employeeNames.get(ownerFilter) ??
+                        'Selected'}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  aria-label="Clear employee filter"
+                  onClick={() => {
+                    setOwnerFilter('');
+                    setDraftOwner('');
+                    setTablePage(1);
+                    if (viewMode === 'board') setBoardLoading(true);
+                    else setTableLoading(true);
+                  }}
+                  className="rounded-full p-0.5 text-[var(--text-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            )}
           </div>
         )}
 
@@ -1220,11 +1312,31 @@ function DealsPageContent() {
                   totalPipelineDealCount === 0 ? (
                     <EmptyState
                       icon={Briefcase}
-                      title="No deals in this pipeline"
-                      description="Create your first deal to start tracking opportunities."
-                      actionLabel={canCreate ? 'New Deal' : undefined}
+                      title={
+                        closeDateFilter
+                          ? `No deals expected to close on ${formatShortDate(closeDateFilter)}`
+                          : 'No deals in this pipeline'
+                      }
+                      description={
+                        closeDateFilter
+                          ? 'Try viewing all dates or create a new deal.'
+                          : 'Create your first deal to start tracking opportunities.'
+                      }
+                      actionLabel={
+                        closeDateFilter
+                          ? 'Show all dates'
+                          : canCreate
+                          ? 'New Deal'
+                          : undefined
+                      }
                       onAction={
-                        canCreate
+                        closeDateFilter
+                          ? () => {
+                              setCloseDateFilter('');
+                              setDraftCloseDate('');
+                              setBoardLoading(true);
+                            }
+                          : canCreate
                           ? () => {
                               setEditingDeal(null);
                               setIsFormOpen(true);

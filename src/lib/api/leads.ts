@@ -14,6 +14,8 @@ export interface BackendLeadDto {
   leadStatus: LeadStatus;
   createdBy: string;
   assignedEmployeeId?: string | null;
+  assignedBy?: { id: string; fullName: string } | null;
+  assignedAt?: string | null;
   additionalNotes?: string;
   convertedAt?: string | null;
   convertedCompanyId?: string | null;
@@ -120,6 +122,8 @@ export function mapLeadDto(dto: BackendLeadDto): LeadWithVersion {
       assignedEmployeeId: dto.assignedEmployeeId
         ? String(dto.assignedEmployeeId)
         : undefined,
+      assignedBy: dto.assignedBy ?? null,
+      assignedAt: dto.assignedAt ?? null,
       additionalNotes: dto.additionalNotes,
       createdBy: String(dto.createdBy),
       convertedAt: dto.convertedAt ?? undefined,

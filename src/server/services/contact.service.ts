@@ -95,7 +95,7 @@ export async function listContacts(
     search?: string;
     isArchived?: boolean;
   }
-): Promise<{ items: IContactDocument[]; total: number }> {
+) {
   requireAction(ctx, "Customers", "View");
 
   const scopeFilter = await buildScopeFilter(ctx, "Customers", {
@@ -103,28 +103,74 @@ export async function listContacts(
     assignedField: "assignedEmployeeId",
   });
 
-  const query: Record<string, unknown> = {
+  const matchQuery: Record<string, unknown> = {
     ...scopeFilter,
     isArchived: filters.isArchived ?? false,
   };
 
   if (filters.companyId) {
     assertValidObjectId(filters.companyId, "companyId");
-    query.companyId = filters.companyId;
+    matchQuery.companyId = new Types.ObjectId(filters.companyId);
   }
+
+  const pipeline: Record<string, unknown>[] = [
+    { $match: matchQuery },
+    {
+      $lookup: {
+        from: "companies",
+        localField: "companyId",
+        foreignField: "_id",
+        as: "companyDoc",
+      },
+    },
+    {
+      $unwind: {
+        path: "$companyDoc",
+        preserveNullAndEmptyArrays: true,
+      },
+    },
+  ];
 
   if (filters.search) {
     const regex = new RegExp(escapeRegex(filters.search), "i");
-    query.$or = [{ fullName: regex }, { email: regex }];
+    pipeline.push({
+      $match: {
+        $or: [
+          { fullName: regex },
+          { email: regex },
+          { "companyDoc.companyName": regex },
+        ],
+      },
+    });
   }
 
-  const [items, total] = await Promise.all([
-    Contact.find(query)
-      .sort({ isPrimary: -1, createdAt: -1 })
-      .skip(pagination.skip)
-      .limit(pagination.limit),
-    Contact.countDocuments(query),
+  const [result] = await Contact.aggregate<{
+    items: Array<Record<string, unknown>>;
+    totalArr: Array<{ count: number }>;
+  }>([
+    ...(pipeline as unknown as Parameters<typeof Contact.aggregate>[0]),
+    {
+      $facet: {
+        items: [
+          { $sort: { isPrimary: -1, createdAt: -1 } },
+          { $skip: pagination.skip },
+          { $limit: pagination.limit },
+          {
+            $addFields: {
+              id: { $toString: "$_id" },
+              companyName: { $ifNull: ["$companyDoc.companyName", null] },
+              companyIsArchived: { $ifNull: ["$companyDoc.isArchived", false] },
+            },
+          },
+          { $project: { companyDoc: 0 } },
+        ],
+        totalArr: [{ $count: "count" }],
+      },
+    },
   ]);
+
+  const items = result?.items ?? [];
+  const total = result?.totalArr?.[0]?.count ?? 0;
 
   return { items, total };
 }

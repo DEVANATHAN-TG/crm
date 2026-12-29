@@ -378,6 +378,9 @@ export default function DashboardPage() {
               <p className="mt-2 text-[26px] font-semibold leading-none tabular-nums text-[var(--text-primary)]">
                 {kpis.totalLeads}
               </p>
+              <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+                Created in range
+              </p>
             </div>
           )}
           {kpis.openPipelineValue !== undefined && (
@@ -387,6 +390,9 @@ export default function DashboardPage() {
               </p>
               <p className="mt-2 text-[24px] font-semibold leading-none tabular-nums text-[var(--text-primary)]">
                 {formatCurrency(kpis.openPipelineValue, workspace.currencyCode)}
+              </p>
+              <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+                As of now
               </p>
             </div>
           )}
@@ -398,6 +404,9 @@ export default function DashboardPage() {
               <p className="mt-2 text-[24px] font-semibold leading-none tabular-nums text-[var(--status-won)]">
                 {formatCurrency(kpis.wonRevenue, workspace.currencyCode)}
               </p>
+              <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+                Closed in range
+              </p>
             </div>
           )}
           {kpis.winRatePct !== undefined && (
@@ -406,7 +415,10 @@ export default function DashboardPage() {
                 Win Rate
               </p>
               <p className="mt-2 text-[26px] font-semibold leading-none tabular-nums text-[var(--text-primary)]">
-                {kpis.winRatePct}%
+                {kpis.winRatePct === null ? '-' : `${kpis.winRatePct}%`}
+              </p>
+              <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+                Won / closed in range
               </p>
             </div>
           )}
@@ -417,6 +429,9 @@ export default function DashboardPage() {
               </p>
               <p className="mt-2 text-[26px] font-semibold leading-none tabular-nums text-[var(--status-lost)]">
                 {kpis.overdueTasksCount}
+              </p>
+              <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
+                As of now
               </p>
             </div>
           )}
@@ -620,7 +635,7 @@ export default function DashboardPage() {
                     Upcoming &amp; Overdue Tasks
                   </h2>
                   <p className="text-xs text-[var(--text-secondary)]">
-                    Due today or overdue
+                    Due in selected period (open first)
                   </p>
                 </div>
               </div>
